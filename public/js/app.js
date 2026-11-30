@@ -815,7 +815,9 @@
           el.textContent = '📍 sem GPS neste aparelho — escolha o talhão abaixo';
         } else if (st.gpsNegado) {
           el.style.color = '#B3261E';
-          el.innerHTML = '📍 <b>Localização bloqueada.</b> Libere a localização para o app nas configurações do celular e toque em ' +
+          el.innerHTML = '📍 <b>Localização bloqueada.</b> ' + (/Android/i.test(navigator.userAgent)
+              ? 'Ligue a <b>Localização</b> do celular e libere para o Chrome: <b>Configurações › Apps › Chrome › Permissões › Localização › Permitir</b>. Depois toque em '
+              : 'Libere em <b>Ajustes › Privacidade › Serviços de Localização › Safari › Ao usar</b> e toque em ') +
             '<button type="button" id="legGpsTenta" style="border:1.5px solid #1B7A43;background:#fff;color:#1B7A43;border-radius:8px;padding:2px 8px;font-weight:700">Tentar de novo</button>';
           const bt = el.querySelector('#legGpsTenta');
           if (bt) bt.onclick = function () { st.gpsNegado = false; buscarGps(); pintarGps(); };
