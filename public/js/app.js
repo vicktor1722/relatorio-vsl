@@ -133,11 +133,16 @@
         if (err && err.code === 1) {
           st.gpsNegado = true;
           const ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
-          const app = (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
-          txt.textContent = ios ? '📍 Libere em Ajustes › Privacidade › Localização › Safari › Ao usar'
-            : app ? '📍 Segure o ícone do app › Informações › Permissões › Localização › Permitir'
-            : '📍 No Chrome: ⋮ › Configurações › Config. do site › Localização › Permitir';
           a.classList.add('aberto'); a.querySelector('.ag-on').textContent = 'De novo';
+          if (ios) { txt.textContent = '📍 Libere em Ajustes › Privacidade › Localização › Safari › Ao usar'; return; }
+          // Android: se o site não está bloqueado e mesmo assim negou na hora, quem não tem a permissão é o
+          // próprio Chrome (permissão do Android) — o app instalado usa a localização do Chrome
+          const porChrome = '📍 Libere para o Chrome: Configurações do celular › Apps › Chrome › Permissões › Localização › Permitir (e ligue a Localização do celular)';
+          const peloSite = '📍 No Chrome: ⋮ › Configurações › Configurações de sites › Localização › amvs.ia.br › Permitir';
+          txt.textContent = porChrome;
+          if (navigator.permissions && navigator.permissions.query) {
+            navigator.permissions.query({ name: 'geolocation' }).then(function (q) { txt.textContent = q.state === 'denied' ? peloSite : porChrome; }).catch(function () {});
+          }
         } else {
           txt.textContent = '📍 Sem sinal ainda · vá para um lugar aberto';
           a.querySelector('.ag-on').textContent = 'De novo';
