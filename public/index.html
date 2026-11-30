@@ -84,8 +84,14 @@
     <div class="acoes"><button id="btnAjustes" title="Ajustes">⚙️</button></div>
   </header>
   <div class="conteudo">
-    <button class="btn" id="btnNovoRel">+ Novo relatório</button>
-    <button class="btn secundario" id="btnAbrirCadastro">Produtores e fazendas</button>
+    <div class="lista-busca">
+      <input id="buscaRel" type="search" placeholder="🔍 Buscar fazenda ou produtor" autocomplete="off" enterkeyhint="search">
+      <button type="button" id="btnMaisLista" class="lb-mais" aria-label="Novo relatório ou produtores e fazendas" aria-expanded="false">＋</button>
+      <div class="lb-menu oculto" id="menuMaisLista">
+        <button type="button" class="btn" id="btnNovoRel">+ Novo relatório</button>
+        <button type="button" class="btn secundario" id="btnAbrirCadastro">Produtores e fazendas</button>
+      </div>
+    </div>
     <h2>Em andamento</h2>
     <div id="listaRelatorios"></div>
   </div>
