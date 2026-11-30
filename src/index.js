@@ -352,6 +352,26 @@ export default {
       if (rota === '/api/status/calib') { const { results: cs } = await env.DB.prepare("SELECT chave, valor FROM config WHERE chave IN ('calib:pontes-1311','calib:comodoro-1311')").all().catch(() => ({ results: [] })); const o = {}; (cs || []).forEach((c) => { o[c.chave] = JSON.parse(c.valor); }); return json(Object.keys(o).length ? o : { pendente: true }); }
       if (rota === '/api/status/limpeza') { const c = await env.DB.prepare("SELECT valor FROM config WHERE chave = 'limpeza:protocolos-1211'").first().catch(() => null); return json(c ? JSON.parse(c.valor) : { pendente: true }); }
       // consulta temporária (protegida por chave), só leitura: plantio da La Gloria (conferir a % plantada)
+      // TEMPORÁRIO: nome da empresa, telefone e e-mail da conta da Prover (pedido do administrador); sai logo depois de usar
+      if (rota === '/api/status/dados-conta') {
+        const k = String(url.searchParams.get('k') || '');
+        const hx = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(k)))).map((b) => b.toString(16).padStart(2, '0')).join('');
+        if (hx !== '9eb306e7c51e177dcb412e366c92078a3a303b3cb9ff7f7e2ce6a04151b62a12') return json({ erro: 'não encontrado' }, 404);
+        await garantirContatos(env);
+        const ver = async () => (await env.DB.prepare(`SELECT u.id, u.nome, p.empresa, c.telefone, length(c.email) AS email_len FROM usuarios u LEFT JOIN perfis p ON p.usuario_id = u.id
+            LEFT JOIN contatos c ON c.usuario_id = u.id WHERE u.id = 'umx0ypvc04v42yb'`).first());
+        if (req.method !== 'POST') return json({ ok: true, conta: await ver() });
+        const b = await req.json().catch(() => ({}));
+        const empresa = String(b.empresa || '').trim().slice(0, 120), tel = String(b.telefone || '').trim().slice(0, 80);
+        if (!empresa || !tel) return json({ erro: 'faltam dados' }, 400);
+        const u = await env.DB.prepare("SELECT email FROM usuarios WHERE id = 'umx0ypvc04v42yb'").first();
+        if (!u) return json({ erro: 'conta não encontrada' }, 404);
+        await env.DB.prepare(`INSERT INTO perfis (usuario_id, empresa, cidade, logo, atualizado_em) VALUES ('umx0ypvc04v42yb', ?, '', '', datetime('now'))
+            ON CONFLICT(usuario_id) DO UPDATE SET empresa = excluded.empresa, atualizado_em = datetime('now')`).bind(empresa).run();
+        await env.DB.prepare(`INSERT INTO contatos (usuario_id, telefone, email, atualizado_em) VALUES ('umx0ypvc04v42yb', ?, ?, datetime('now'))
+            ON CONFLICT(usuario_id) DO UPDATE SET telefone = excluded.telefone, email = excluded.email, atualizado_em = datetime('now')`).bind(tel, u.email || '').run();
+        return json({ ok: true, conta: await ver() });
+      }
       if (rota === '/api/status/renomeio') { const c = await env.DB.prepare("SELECT valor FROM config WHERE chave = 'renomeio:pindaituba-127'").first().catch(() => null); return json(c ? JSON.parse(c.valor) : { feito: false }); }
       // diagnóstico só de tamanhos (sem nomes nem conteúdo): ajuda a achar dado grande que estoura o processamento
       if (rota === '/api/status/tamanhos') {
