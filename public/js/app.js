@@ -1576,6 +1576,37 @@
     } catch (e) { /* sem internet: fica a última previsão guardada */ }
   }
 
+  // busca na lista de relatórios: pelo nome da fazenda ou do produtor (sem acento, sem maiúscula)
+  function semAcento(t) { return String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(); }
+  function filtrarLista() {
+    const inp = $('#buscaRel'), q = semAcento(inp ? inp.value : '').trim();
+    let vis = 0;
+    $$('#listaRelatorios .lista-item').forEach(function (el) {
+      const tx = el.querySelector('.txt');
+      const ok = !q || semAcento(tx ? tx.textContent : '').indexOf(q) >= 0;
+      el.style.display = ok ? '' : 'none'; if (ok) vis++;
+    });
+    let vz = document.getElementById('buscaVazia');
+    if (q && !vis) {
+      if (!vz) { vz = document.createElement('div'); vz.id = 'buscaVazia'; vz.className = 'aviso'; $('#listaRelatorios').appendChild(vz); }
+      vz.textContent = 'Nenhuma fazenda ou produtor com "' + inp.value.trim() + '".';
+      vz.style.display = '';
+    } else if (vz) vz.style.display = 'none';
+  }
+  function ligarBuscaLista() {
+    const inp = $('#buscaRel'), bt = $('#btnMaisLista'), menu = $('#menuMaisLista');
+    if (!inp || !bt || !menu) return;
+    inp.addEventListener('input', filtrarLista);
+    const fecharMenu = function () { menu.classList.add('oculto'); bt.setAttribute('aria-expanded', 'false'); bt.classList.remove('on'); };
+    bt.onclick = function (e) {
+      e.stopPropagation();
+      const abre = menu.classList.contains('oculto');
+      menu.classList.toggle('oculto', !abre); bt.setAttribute('aria-expanded', abre ? 'true' : 'false'); bt.classList.toggle('on', abre);
+    };
+    menu.addEventListener('click', function () { setTimeout(fecharMenu, 0); });
+    document.addEventListener('click', function (e) { if (!menu.classList.contains('oculto') && !e.target.closest('.lista-busca')) fecharMenu(); });
+  }
+
   async function listarRelatorios() {
     climaApp();
     const rels = await DB.all('relatorios');
@@ -1643,6 +1674,7 @@
         '</div>');
     }
     wrap.innerHTML = partes.join('');
+    filtrarLista();
     $$('#listaRelatorios [data-rel]').forEach(function (el) {
       el.onclick = function () { abrirRelatorio(el.dataset.rel); fechar('telaLista'); };
     });
@@ -2573,6 +2605,7 @@
     };
     $('#btnAjustes').onclick = async function () { await carregarCfg(); abrir('telaAjustes'); };
     $('#btnNovoRel').onclick = function () { relEdicao = {}; preencherFormulario({}); abrir('telaRel'); };
+    ligarBuscaLista();
     $('#btnSalvarRel').onclick = salvarRelatorio;
     $('#btnSalvarCfg').onclick = salvarCfg;
     $('#btnEscolherLogo').onclick = function () { $('#inpLogo').click(); };
