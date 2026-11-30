@@ -993,12 +993,14 @@ export function paginaRelatorio(rel, itens, env, origem, perfil, agro) {
   const logo = p.logo || '';
   const tel = String(p.telefone || '').trim();
   const mail = String(p.email || '').trim();
+  // mais de um telefone separado por "/" (fixo / celular): cada um vira um link próprio para ligar
+  const telLinks = tel.split(/\s*[\/|;]\s*/).filter(Boolean).map((t) => `<a href="tel:${esc(t.replace(/[^0-9+]/g, ''))}">${esc(t)}</a>`).join(' · ');
   const contato = [
-    tel ? `<a href="tel:${esc(tel.replace(/[^0-9+]/g, ''))}">${esc(tel)}</a>` : '',
+    tel ? telLinks : '',
     mail ? `<a href="mailto:${esc(mail)}">${esc(mail)}</a>` : ''
   ].filter(Boolean).join(' · ');
   // cabeçalho: telefone numa linha e e-mail em outra, ao lado do logo (cada um numa linha só)
-  const contatoLinhas = (tel ? `<small class="ct"><a href="tel:${esc(tel.replace(/[^0-9+]/g, ''))}">${esc(tel)}</a></small>` : '') +
+  const contatoLinhas = (tel ? `<small class="ct">${telLinks}</small>` : '') +
     (mail ? `<small class="ct"><a href="mailto:${esc(mail)}">${esc(mail)}</a></small>` : '');
   let talhoes = null;
   try { talhoes = rel.talhoes ? JSON.parse(rel.talhoes) : null; } catch (e) {}
