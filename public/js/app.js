@@ -1597,11 +1597,11 @@
     const inp = $('#buscaRel'), bt = $('#btnMaisLista'), menu = $('#menuMaisLista');
     if (!inp || !bt || !menu) return;
     inp.addEventListener('input', filtrarLista);
-    const fecharMenu = function () { menu.classList.add('oculto'); bt.setAttribute('aria-expanded', 'false'); bt.classList.remove('on'); };
+    const fecharMenu = function () { menu.classList.add('oculto'); bt.setAttribute('aria-expanded', 'false'); bt.classList.remove('on'); bt.textContent = '＋'; };
     bt.onclick = function (e) {
       e.stopPropagation();
       const abre = menu.classList.contains('oculto');
-      menu.classList.toggle('oculto', !abre); bt.setAttribute('aria-expanded', abre ? 'true' : 'false'); bt.classList.toggle('on', abre);
+      menu.classList.toggle('oculto', !abre); bt.setAttribute('aria-expanded', abre ? 'true' : 'false'); bt.classList.toggle('on', abre); bt.textContent = abre ? '✕' : '＋';
     };
     menu.addEventListener('click', function () { setTimeout(fecharMenu, 0); });
     document.addEventListener('click', function (e) { if (!menu.classList.contains('oculto') && !e.target.closest('.lista-busca')) fecharMenu(); });
