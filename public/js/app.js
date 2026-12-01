@@ -1158,7 +1158,7 @@
       // (ela fica ligada por alguns minutos entre uma foto e outra) e só pergunta quando precisa
       st.stream = streamViva();
       if (!st.stream) {
-        const alt = st.cfg.video === 1080 ? 1080 : 720;
+        const alt = st.modoVideo || st.cfg.video === 1080 ? 1080 : 720;
         st.stream = await navigator.mediaDevices.getUserMedia({
           video: { facingMode: st.facing, width: { ideal: alt === 1080 ? 1920 : 1280 }, height: { ideal: alt } },
           audio: true
@@ -1168,14 +1168,53 @@
     } catch (e) {
       // sem acesso direto à câmera (iframe, permissão negada): usa a câmera do sistema
       st.semCameraInterna = true;
-      $('#inpFoto').click();
+      const vid = st.modoVideo; st.modoVideo = false;
+      $(vid ? '#inpVideo' : '#inpFoto').click();
       return;
     }
     $('#camVideo').srcObject = st.stream;
+    const tc = $('#telaCamera');
+    tc.classList.toggle('modo-video', !!st.modoVideo); tc.classList.remove('gravando');
+    if (st.modoVideo) { $('#camTempo').textContent = '00:00'; montarZoom(); montarFlash(); } else { $('#camZoom').classList.add('oculto'); $('#camFlash').classList.add('oculto'); }
     abrir('telaCamera');
     medirAltura();
     setTimeout(medirAltura, 400);
     atualizarGPS();
+  }
+
+  // flash: só aparece quando a câmera do aparelho deixa o app ligar a luz (torch); liga e desliga com um toque
+  function montarFlash() {
+    const bt = $('#camFlash'); bt.classList.add('oculto'); bt.classList.remove('on'); bt.setAttribute('aria-pressed', 'false');
+    const tr = st.stream && st.stream.getVideoTracks()[0];
+    const cap = tr && tr.getCapabilities ? tr.getCapabilities() : {};
+    if (!cap || !cap.torch) return;
+    bt.classList.remove('oculto');
+    bt.onclick = function () {
+      const liga = !bt.classList.contains('on');
+      tr.applyConstraints({ advanced: [{ torch: liga }] }).then(function () {
+        bt.classList.toggle('on', liga); bt.setAttribute('aria-pressed', liga ? 'true' : 'false');
+      }).catch(function () { toast('Este celular não deixa o app ligar o flash'); });
+    };
+  }
+  function montarZoom() {
+    const box = $('#camZoom'); box.classList.add('oculto'); box.innerHTML = '';
+    const tr = st.stream && st.stream.getVideoTracks()[0];
+    const cap = tr && tr.getCapabilities ? tr.getCapabilities() : {};
+    const z = cap && cap.zoom;
+    if (!z || !(z.max > z.min)) return;
+    const atual = (tr.getSettings && tr.getSettings().zoom) || 1;
+    const opc = [0.5, 1, 2, 5].filter(function (v) { return v >= z.min - 0.01 && v <= z.max + 0.01; });
+    if (opc.length < 2) return;
+    const rot = function (v) { return v === 1 ? '1×' : String(v).replace('.', ','); };
+    box.innerHTML = opc.map(function (v) { return '<button type="button" data-z="' + v + '" class="' + (Math.abs(v - atual) < 0.05 ? 'on' : '') + '">' + rot(v) + '</button>'; }).join('');
+    box.classList.remove('oculto');
+    box.querySelectorAll('[data-z]').forEach(function (b) {
+      b.onclick = function () {
+        tr.applyConstraints({ advanced: [{ zoom: Number(b.dataset.z) }] }).then(function () {
+          box.querySelectorAll('[data-z]').forEach(function (x) { x.classList.toggle('on', x === b); });
+        }).catch(function () {});
+      };
+    });
   }
 
   // a câmera já aberta só serve se as trilhas ainda estão vivas e é a mesma frente/trás
@@ -1200,6 +1239,7 @@
   function fecharCamera(parar) {
     if (st.gravando) pararVideo();
     fechar('telaCamera');
+    st.modoVideo = false; $('#telaCamera').classList.remove('modo-video', 'gravando');
     const vid = $('#camVideo'); if (vid) vid.srcObject = null;
     clearTimeout(st.tCam);
     if (parar === true) pararStream();
@@ -1221,7 +1261,7 @@
     const tipos = ['video/mp4;codecs=avc1', 'video/webm;codecs=vp9,opus', 'video/webm'];
     const mime = tipos.find(function (t) { return MediaRecorder.isTypeSupported(t); }) || '';
     st.chunks = [];
-    const taxa = st.cfg.video === 1080 ? 2500000 : 1200000;
+    const taxa = st.modoVideo ? 6000000 : st.cfg.video === 1080 ? 2500000 : 1200000;
     st.recorder = new MediaRecorder(st.stream, mime ? { mimeType: mime, videoBitsPerSecond: taxa } : undefined);
     st.recorder.ondataavailable = function (e) { if (e.data.size) st.chunks.push(e.data); };
     st.recorder.onstop = function () {
@@ -1232,11 +1272,12 @@
     };
     st.recorder.start(1000);
     st.gravando = true; st.tInicio = Date.now();
-    $('#camObturador').classList.add('gravando');
+    $('#camObturador').classList.add('gravando'); $('#telaCamera').classList.add('gravando');
     $('#camRec').classList.remove('oculto');
     $('#btnCamera').classList.add('gravando');
     st.tRec = setInterval(function () {
-      $('#camTempo').textContent = mmss((Date.now() - st.tInicio) / 1000);
+      const sg = (Date.now() - st.tInicio) / 1000;
+      $('#camTempo').textContent = st.modoVideo ? ('0' + Math.floor(sg / 60)).slice(-2) + ':' + ('0' + Math.floor(sg % 60)).slice(-2) : mmss(sg);
     }, 500);
     if (navigator.vibrate) navigator.vibrate(30);
   }
@@ -1245,7 +1286,7 @@
     if (!st.gravando) return;
     st.gravando = false;
     clearInterval(st.tRec);
-    $('#camObturador').classList.remove('gravando');
+    $('#camObturador').classList.remove('gravando'); $('#telaCamera').classList.remove('gravando');
     $('#camRec').classList.add('oculto');
     $('#btnCamera').classList.remove('gravando');
     try { st.recorder.stop(); } catch (e) {}
@@ -1346,6 +1387,7 @@
   }
 
   /* ícone da câmera no composer: toque = foto, segurar = vídeo */
+  function ehIphoneApp() { return /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1); }
   function ligarBotaoCamera() {
     const btn = $('#btnCamera');
     // Android: com foto e vídeo juntos no "accept", o Chrome mostra a lista (arquivos, câmera, vídeo) em vez de abrir a câmera.
@@ -1358,6 +1400,11 @@
       segurou = false;
       timer = setTimeout(async function () {
         segurou = true;
+        // iPhone: a câmera do sistema aberta pelo navegador grava vídeo em baixa resolução; o vídeo usa a câmera
+        // do app (1080p, mesmo arranjo da câmera do telefone) e é compactado só no envio. Foto e Android: câmera do telefone.
+        if (ehIphoneApp() && navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.MediaRecorder) {
+          st.modoVideo = true; abrirCamera(); return;
+        }
         $('#inpVideo').click();  // segurar = câmera nativa do telefone (vídeo)
       }, 450);
     };
@@ -1379,11 +1426,14 @@
     let timer = null, segurou = false;
     const inicio = function () {
       segurou = false;
+      if (st.modoVideo) return;
       timer = setTimeout(function () { segurou = true; iniciarVideo(); }, 350);
     };
-    const fim = function () {
+    const fim = function (e) {
       clearTimeout(timer);
+      if (e && e.type === 'touchend' && e.cancelable) e.preventDefault();
       if (st.gravando) { pararVideo(); return; }
+      if (st.modoVideo) { if (!segurou) iniciarVideo(); return; }
       if (!segurou) tirarFoto();
     };
     ob.addEventListener('touchstart', inicio, { passive: true });
@@ -2730,9 +2780,12 @@
     // câmera
     $('#camFechar').onclick = function () { fecharCamera(true); };
     $('#camTrocar').onclick = async function () {
+      const vid = st.modoVideo;
       st.facing = st.facing === 'environment' ? 'user' : 'environment';
-      fecharCamera(true); await abrirCamera();
+      fecharCamera(true); st.modoVideo = vid; await abrirCamera();
     };
+    $('#camFecharV').onclick = function () { fecharCamera(true); };
+    $('#camTrocarV').onclick = function () { if (!st.gravando) $('#camTrocar').onclick(); };
     ligarBotaoCamera();
     ligarObturador();
 
