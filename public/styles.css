@@ -250,7 +250,7 @@ input,textarea,select{font:inherit}
 .camera.modo-video .obturador{width:74px;height:74px;border:4px solid #fff;background:transparent}
 .camera.modo-video .obturador i{width:58px;height:58px;background:#ff3b30}
 .camera.modo-video .obturador.gravando i{width:28px;height:28px;border-radius:6px}
-.camera.modo-video .cam-geo{bottom:calc(150px + var(--safe-bottom) + 58px)}
+.camera.modo-video .cam-geo{display:none}
 .cam-zoom{position:absolute;left:0;right:0;bottom:calc(150px + var(--safe-bottom) + 12px);display:flex;justify-content:center;gap:10px;z-index:2}
 .cam-zoom button{width:38px;height:38px;border:0;border-radius:50%;background:rgba(0,0,0,.45);color:#fff;font-size:12.5px;font-weight:700;cursor:pointer}
 .cam-zoom button.on{width:44px;height:44px;margin-top:-3px;color:#FFD60A;font-size:13.5px;background:rgba(0,0,0,.6)}
