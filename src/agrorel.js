@@ -450,7 +450,14 @@ export function blocosAgro(agro, op) {
   const apl = [];
   const fim = aplicacoes(recs, areas, hoje, plantio, apl, !!op.semAplicadas);
   if (!evolucao && !topo && !fim && !plantio.length) return null;
-  return { evolucao, topo, mapaVar, fim, apl, talhao: (nome) => chipsDoTalhao(nome, plantio, hoje) };
+  const variedade = (nome) => {
+    const p = plantio.filter((x) => x.talhao === nome)[0];
+    if (!p) return '';
+    const pts = partesDe(p, 0).filter((x) => x.variedade);
+    const vs = [...new Set(pts.length ? pts.map((x) => codVar(x.variedade)) : (p.variedade ? [codVar(p.variedade)] : []))];
+    return vs.join(' + ');
+  };
+  return { evolucao, topo, mapaVar, fim, apl, variedade, talhao: (nome) => chipsDoTalhao(nome, plantio, hoje) };
 }
 
 export const AGRO_REL_CSS = `

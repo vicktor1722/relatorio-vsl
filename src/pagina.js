@@ -116,6 +116,8 @@ footer .bandeira{display:block;margin:12px auto 0;width:30px;height:21px;border-
  background:rgba(255,255,255,.18);color:#fff;font-size:22px;line-height:44px;text-align:center;border:0;cursor:pointer}
 .visor .leg{position:absolute;left:0;right:0;bottom:0;padding:28px 16px calc(18px + env(safe-area-inset-bottom));color:#fff;
  font-size:15px;text-align:center;background:linear-gradient(transparent,rgba(0,0,0,.7));pointer-events:none}
+.visor .leg .inf{display:flex;justify-content:center;flex-wrap:wrap;gap:6px;margin:0 0 8px}
+.visor .leg .inf span{background:rgba(255,255,255,.18);border:1px solid rgba(255,255,255,.25);border-radius:14px;padding:4px 11px;font-size:13px;font-weight:600;line-height:1.3;-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
 .visor .dl{position:absolute;top:calc(12px + env(safe-area-inset-top));right:12px;z-index:2;width:44px;height:44px;border-radius:50%;
  background:rgba(255,255,255,.12);color:#fff;font-size:18px;line-height:44px;text-align:center;border:0;outline:0;cursor:pointer;padding:0;opacity:.85;-webkit-tap-highlight-color:transparent}
 .visor .cont{position:absolute;top:calc(22px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);z-index:2;color:#fff;font-size:14px;font-weight:600;
@@ -325,13 +327,15 @@ function gruposDeLegenda(lista) {
   return ordem.map(k => mapa[k]);
 }
 
-function celulaMidia(i) {
+function celulaMidia(i, varDe) {
   const src = '/img/' + encodeURIComponent(i.midia);
   const nomeArq = (i.tipo === 'foto' ? 'foto' : 'video') + '-' + noFuso(i.capturado_em).replace(/[^0-9]/g, '').slice(0, 12);
   const dl = src + '?baixar=1&n=' + encodeURIComponent(nomeArq);
   return `<div class="item"><figure>` +
     (i.tipo === 'foto'
-      ? `<img loading="lazy" src="${src}" data-dl="${esc(dl)}" alt="${esc(semZap(i.legenda || ''))}">`
+      ? `<img loading="lazy" src="${src}" data-dl="${esc(dl)}" alt="${esc(semZap(i.legenda || ''))}"` +
+        (i.talhao ? ` data-tal="${esc(i.talhao)}"` : '') +
+        (i.talhao && varDe && varDe(i.talhao) ? ` data-var="${esc(varDe(i.talhao))}"` : '') + `>`
       : `<video controls preload="metadata" playsinline src="${src}"></video>`) +
     `</figure><div class="meta">` +
     `<span class="tag cinza">${hora(i.capturado_em)}</span>` +
@@ -357,10 +361,10 @@ function blocoAudio(i) {
 }
 
 // cada grupo vira um cartão: fotos em grade e a legenda logo abaixo (como no modelo de referência)
-function blocoGrupos(midias) {
+function blocoGrupos(midias, varDe) {
   return gruposDeLegenda(midias).map(g => {
     const n = g.itens.length;
-    return `<div class="grupo"><div class="grade n${Math.min(n, 3)}">${g.itens.map(celulaMidia).join('')}</div>` +
+    return `<div class="grupo"><div class="grade n${Math.min(n, 3)}">${g.itens.map(i => celulaMidia(i, varDe)).join('')}</div>` +
       (g.titulo ? `<p class="grupo-leg" data-tr>${esc(g.titulo)}</p>` : '') + `</div>`;
   }).join('');
 }
@@ -1038,7 +1042,7 @@ export function paginaRelatorio(rel, itens, env, origem, perfil, agro) {
       if (g.varioDia) corpo += `<h3 class="dia" data-dia="${esc(seg.iso)}">${esc(diaLongo(seg.iso))}</h3>`;
       seg.lista.filter(i => i.tipo === 'texto').forEach(i => { corpo += `<div class="nota">${trz(i.legenda)}</div>`; });
       seg.lista.filter(i => i.tipo === 'audio').forEach(i => { corpo += blocoAudio(i); });
-      corpo += blocoGrupos(seg.lista.filter(i => i.tipo !== 'texto' && i.tipo !== 'audio'));
+      corpo += blocoGrupos(seg.lista.filter(i => i.tipo !== 'texto' && i.tipo !== 'audio'), ag && ag.variedade);
     });
   });
 
@@ -1150,7 +1154,7 @@ ${BANDEIRA}</footer>
     var ant = mk('button','nav ant','‹'); ant.type='button'; ant.setAttribute('aria-label','Foto anterior');
     var prox = mk('button','nav prox','›'); prox.type='button'; prox.setAttribute('aria-label','Próxima foto');
     var im = document.createElement('img'); im.alt = '';
-    var l = mk('div','leg');
+    var l = mk('div','leg'); var lInf = mk('div','inf'); var lTxt = mk('div','txt'); l.appendChild(lInf); l.appendChild(lTxt);
     v.appendChild(b); v.appendChild(bx); v.appendChild(ct); v.appendChild(ant); v.appendChild(prox); v.appendChild(im); v.appendChild(l);
     function mostrar(){
       var f = todas[i];
@@ -1166,7 +1170,13 @@ ${BANDEIRA}</footer>
       }
       im.src = f.currentSrc || f.src;
       var leg = f.getAttribute('alt') || '';
-      l.textContent = leg; l.style.display = leg ? '' : 'none';
+      var tal = f.getAttribute('data-tal') || '', vr = f.getAttribute('data-var') || '';
+      lInf.innerHTML = '';
+      if(tal){ var s1 = mk('span','tal','📍 ' + tal); lInf.appendChild(s1); }
+      if(vr){ var s2 = mk('span','var','🌱 ' + vr); lInf.appendChild(s2); }
+      lInf.style.display = (tal || vr) ? '' : 'none';
+      lTxt.textContent = leg; lTxt.style.display = leg ? '' : 'none';
+      l.style.display = (leg || tal || vr) ? '' : 'none';
       ct.textContent = todas.length > 1 ? (i+1) + ' / ' + todas.length : '';
       ant.style.display = i > 0 ? '' : 'none';
       prox.style.display = i < todas.length-1 ? '' : 'none';
