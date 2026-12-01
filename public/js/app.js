@@ -1175,13 +1175,27 @@
     $('#camVideo').srcObject = st.stream;
     const tc = $('#telaCamera');
     tc.classList.toggle('modo-video', !!st.modoVideo); tc.classList.remove('gravando');
-    if (st.modoVideo) { $('#camTempo').textContent = '00:00'; montarZoom(); } else $('#camZoom').classList.add('oculto');
+    if (st.modoVideo) { $('#camTempo').textContent = '00:00'; montarZoom(); montarFlash(); } else { $('#camZoom').classList.add('oculto'); $('#camFlash').classList.add('oculto'); }
     abrir('telaCamera');
     medirAltura();
     setTimeout(medirAltura, 400);
     atualizarGPS();
   }
 
+  // flash: só aparece quando a câmera do aparelho deixa o app ligar a luz (torch); liga e desliga com um toque
+  function montarFlash() {
+    const bt = $('#camFlash'); bt.classList.add('oculto'); bt.classList.remove('on'); bt.setAttribute('aria-pressed', 'false');
+    const tr = st.stream && st.stream.getVideoTracks()[0];
+    const cap = tr && tr.getCapabilities ? tr.getCapabilities() : {};
+    if (!cap || !cap.torch) return;
+    bt.classList.remove('oculto');
+    bt.onclick = function () {
+      const liga = !bt.classList.contains('on');
+      tr.applyConstraints({ advanced: [{ torch: liga }] }).then(function () {
+        bt.classList.toggle('on', liga); bt.setAttribute('aria-pressed', liga ? 'true' : 'false');
+      }).catch(function () { toast('Este celular não deixa o app ligar o flash'); });
+    };
+  }
   function montarZoom() {
     const box = $('#camZoom'); box.classList.add('oculto'); box.innerHTML = '';
     const tr = st.stream && st.stream.getVideoTracks()[0];
