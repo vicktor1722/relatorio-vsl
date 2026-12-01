@@ -863,7 +863,8 @@
           legenda: leg,
           talhao: nome || null,
           talhao_id: nome && f ? f.properties.id : null,
-          repetir: !!(rep && rep.checked)
+          repetir: !!(rep && rep.checked),
+          manual: !!(mexeuTalhao || (pre && pre.manual))   // escolhido na mão: vale o escolhido; senão, o do GPS de cada registro
         };
       };
       folha.querySelector('#legOk').onclick = function () {
@@ -910,7 +911,7 @@
         const id = novoId();
         await DB.salvarMidia(id, blob);
         const l = lote || { conversa: chaveConversa(st.rel), fotos: [] };
-        l.legenda = r.legenda; l.talhao = r.talhao; l.talhao_id = r.talhao_id;
+        l.legenda = r.legenda; l.talhao = r.talhao; l.talhao_id = r.talhao_id; l.manual = !!r.manual;
         l.fotos.push({ id: id, mime: blob.type, bytes: blob.size, capturado_em: new Date().toISOString(),
           lat: pos ? pos.lat : null, lon: pos ? pos.lon : null, precisao_m: pos ? pos.acc : null, altitude_m: pos ? pos.alt : null });
         await gravarLote(l);
@@ -918,9 +919,13 @@
         return r;
       }
       if (lote) await gravarFotosDoLote(lote, r);
+      let talR = r.talhao || null, tidR = r.talhao_id || null;
+      if (!r.manual && st.pos && tipo !== 'audio' && st.rel && st.rel.talhoes) {
+        const tg = talhaoAtual(); talR = tg ? tg.nome : null; tidR = tg ? tg.id : null;
+      }
       const item = await novoItem(tipo, blob, Object.assign(
         { legenda: r.legenda || '' }, extras || {},
-        { talhao: r.talhao || null, talhao_id: r.talhao_id || null },
+        { talhao: talR, talhao_id: tidR },
         grande ? { sync_state: 'preparando' } : {}   // não sobe enquanto está sendo reduzido
       ));
       if (!item) return null;
@@ -1093,12 +1098,21 @@
   }
 
   // as fotos do lote viram registros da conversa, todas com a legenda e o talhão escolhidos
+  // talhão do ponto (lon/lat) no mapa da conversa aberta; null = fora dos talhões
+  function talhaoDoPontoRel(lat, lon) {
+    if (lat == null || lon == null || !st.rel || !st.rel.talhoes) return null;
+    try { return Geo.talhaoDoPonto(lon, lat, st.rel.talhoes); } catch (e) { return null; }
+  }
   async function gravarFotosDoLote(lote, r) {
     const base = Date.now() - lote.fotos.length - 1;
     for (let i = 0; i < lote.fotos.length; i++) {
       const f = lote.fotos[i];
+      // cada foto do lote foi tirada num lugar: sem escolha na mão, o talhão é o das coordenadas dela
+      const tp = !r.manual && f.lat != null ? talhaoDoPontoRel(f.lat, f.lon) : null;
+      const tal = !r.manual && f.lat != null ? (tp ? tp.nome : null) : (r.talhao || null);
+      const tid = !r.manual && f.lat != null ? (tp ? tp.id : null) : (r.talhao_id || null);
       const item = await novoItem('foto', null, Object.assign({}, f, {
-        legenda: r.legenda || '', talhao: r.talhao || null, talhao_id: r.talhao_id || null, ordem: base + i
+        legenda: r.legenda || '', talhao: tal, talhao_id: tid, ordem: base + i
       }));
       if (!item) throw new Error('não foi possível abrir a visita');
     }
