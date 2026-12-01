@@ -359,6 +359,30 @@ export default {
         if (hx !== 'eeb228701c4172ad9fb74e8573631cd365db67f61824f1e7f8f427c0b5e0f131') return json({ erro: 'não encontrado' }, 404);
         const { results } = await env.DB.prepare(`SELECT i.id, i.relatorio_id, i.talhao, i.talhao_id, i.lat, i.lon, substr(i.legenda, 1, 60) AS leg FROM itens i
             WHERE i.talhao = 'TH-116' AND abs(i.lat - (-14.96533)) < 0.0003 AND abs(i.lon - (-59.41685)) < 0.0003`).all();
+        // talhão de cada ponto pelo mapa do próprio relatório (raio par/ímpar no polígono)
+        const dentro = (x, y, anel) => { let c = false; for (let i = 0, j = anel.length - 1; i < anel.length; j = i++) { const xi = anel[i][0], yi = anel[i][1], xj = anel[j][0], yj = anel[j][1]; if (((yi > y) !== (yj > y)) && (x < (xj - xi) * (y - yi) / ((yj - yi) || 1e-12) + xi)) c = !c; } return c; };
+        const talDoPonto = (fs, lon, lat) => { for (const f of fs) { const g = f.geometry; if (!g) continue; const ps = g.type === 'Polygon' ? [g.coordinates] : g.type === 'MultiPolygon' ? g.coordinates : []; for (const rs of ps) { if (rs[0] && dentro(lon, lat, rs[0]) && !rs.slice(1).some((h) => dentro(lon, lat, h))) return f.properties || {}; } } return null; };
+        if (req.method !== 'POST' && url.searchParams.get('ver') === '1') {
+          const out = [];
+          for (const it of results || []) {
+            const r = await env.DB.prepare('SELECT talhoes FROM relatorios WHERE id = ?').bind(it.relatorio_id).first();
+            const fs = ((r && r.talhoes && JSON.parse(r.talhoes)) || {}).features || [];
+            const t = talDoPonto(fs, it.lon, it.lat);
+            out.push({ id: it.id, talhao: it.talhao, pelo_ponto: t ? t.nome : null, id_ponto: t ? t.id || null : null });
+          }
+          return json({ ok: true, itens: out });
+        }
+        if (req.method === 'POST' && url.searchParams.get('todos') === '1') {
+          const feitos = [];
+          for (const it of results || []) {
+            const r = await env.DB.prepare('SELECT talhoes FROM relatorios WHERE id = ?').bind(it.relatorio_id).first();
+            const fs = ((r && r.talhoes && JSON.parse(r.talhoes)) || {}).features || [];
+            const t = talDoPonto(fs, it.lon, it.lat);
+            if (t && t.nome === 'TH-145') { await env.DB.prepare('UPDATE itens SET talhao = ?, talhao_id = ? WHERE id = ?').bind('TH-145', t.id ? String(t.id) : null, it.id).run(); feitos.push(it.id); }
+          }
+          await mudouDados(env).catch(() => {});
+          return json({ ok: true, corrigidos: feitos });
+        }
         if (req.method !== 'POST') return json({ ok: true, itens: results || [] });
         const id = String(url.searchParams.get('id') || '');
         const it = (results || []).find((x) => x.id === id);
