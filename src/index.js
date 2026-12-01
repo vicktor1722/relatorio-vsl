@@ -352,29 +352,6 @@ export default {
       if (rota === '/api/status/calib') { const { results: cs } = await env.DB.prepare("SELECT chave, valor FROM config WHERE chave IN ('calib:pontes-1311','calib:comodoro-1311')").all().catch(() => ({ results: [] })); const o = {}; (cs || []).forEach((c) => { o[c.chave] = JSON.parse(c.valor); }); return json(Object.keys(o).length ? o : { pendente: true }); }
       if (rota === '/api/status/limpeza') { const c = await env.DB.prepare("SELECT valor FROM config WHERE chave = 'limpeza:protocolos-1211'").first().catch(() => null); return json(c ? JSON.parse(c.valor) : { pendente: true }); }
       // consulta temporária (protegida por chave), só leitura: plantio da La Gloria (conferir a % plantada)
-      // TEMPORÁRIO: diagnóstico e correção do talhão das fotos de um relatório (pedido do administrador); sai logo depois de usar
-      if (rota === '/api/status/diag-talhao') {
-        const k = String(url.searchParams.get('k') || '');
-        const hx = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(k)))).map((b) => b.toString(16).padStart(2, '0')).join('');
-        if (hx !== '7725c3d431b0913d21a9a7c35b1eaa158fba9f2d76ac77ead2a32d7e853d5f52') return json({ erro: 'não encontrado' }, 404);
-        const rid = 'mx4v4ic6bthoym';
-        const rel = await env.DB.prepare('SELECT talhoes FROM relatorios WHERE id = ?').bind(rid).first();
-        const fs = ((rel && rel.talhoes && JSON.parse(rel.talhoes)) || {}).features || [];
-        const dentro = (x, y, anel) => { let c = false; for (let i = 0, j = anel.length - 1; i < anel.length; j = i++) { const xi = anel[i][0], yi = anel[i][1], xj = anel[j][0], yj = anel[j][1]; if (((yi > y) !== (yj > y)) && (x < (xj - xi) * (y - yi) / ((yj - yi) || 1e-12) + xi)) c = !c; } return c; };
-        const talDoPonto = (lon, lat) => { for (const f of fs) { const g = f.geometry; if (!g) continue; const ps = g.type === 'Polygon' ? [g.coordinates] : g.type === 'MultiPolygon' ? g.coordinates : []; for (const rs of ps) { if (rs[0] && dentro(lon, lat, rs[0]) && !rs.slice(1).some((hh) => dentro(lon, lat, hh))) return f.properties || {}; } } return null; };
-        const { results } = await env.DB.prepare(`SELECT id, tipo, talhao, talhao_id, lat, lon, precisao_m, capturado_em, ordem, substr(legenda, 1, 40) AS leg FROM itens WHERE relatorio_id = ? ORDER BY capturado_em`).bind(rid).all();
-        const out = (results || []).map((it) => { const t = it.lat != null ? talDoPonto(it.lon, it.lat) : null; return Object.assign({}, it, { pelo_ponto: t ? t.nome : (it.lat != null ? 'fora' : 'sem GPS'), id_ponto: t ? t.id || null : null }); });
-        if (req.method !== 'POST') return json({ ok: true, n_talhoes: fs.length, nomes: fs.map((f) => (f.properties || {}).nome + '=' + (f.properties || {}).id).slice(0, 80), itens: out });
-        const feitos = [];
-        for (const it of out) {
-          if ((it.tipo === 'foto' || it.tipo === 'video') && it.pelo_ponto === 'TH-145' && it.talhao !== 'TH-145') {
-            await env.DB.prepare('UPDATE itens SET talhao = ?, talhao_id = ? WHERE id = ? AND relatorio_id = ?').bind('TH-145', it.id_ponto ? String(it.id_ponto) : null, it.id, rid).run();
-            feitos.push(it.id);
-          }
-        }
-        await mudouDados(env).catch(() => {});
-        return json({ ok: true, corrigidos: feitos });
-      }
       if (rota === '/api/status/renomeio') { const c = await env.DB.prepare("SELECT valor FROM config WHERE chave = 'renomeio:pindaituba-127'").first().catch(() => null); return json(c ? JSON.parse(c.valor) : { feito: false }); }
       // diagnóstico só de tamanhos (sem nomes nem conteúdo): ajuda a achar dado grande que estoura o processamento
       if (rota === '/api/status/tamanhos') {
