@@ -14,7 +14,7 @@
     visitas: [],          // todas as visitas da conversa (mesma fazenda)
     itens: [],            // registros de todas as visitas, em ordem
     pos: null,            // última posição GPS
-    cfg: { qualidade: 0.82, video: 1080 },
+    cfg: { qualidade: 0.82, video: 720 },
     stream: null,
     facing: 'environment',
     recorder: null,
@@ -1168,18 +1168,11 @@
     } catch (e) {
       // sem acesso direto à câmera (iframe, permissão negada): usa a câmera do sistema
       st.semCameraInterna = true;
-      const vid = st.autoGravar; st.autoGravar = false;
-      $(vid ? '#inpVideo' : '#inpFoto').click();
+      $('#inpFoto').click();
       return;
     }
     $('#camVideo').srcObject = st.stream;
     abrir('telaCamera');
-    if (st.autoGravar) {
-      st.autoGravar = false;
-      const v = $('#camVideo');
-      const comecar = function () { setTimeout(iniciarVideo, 250); };
-      if (v.readyState >= 2) comecar(); else v.addEventListener('loadeddata', comecar, { once: true });
-    }
     medirAltura();
     setTimeout(medirAltura, 400);
     atualizarGPS();
@@ -1228,7 +1221,7 @@
     const tipos = ['video/mp4;codecs=avc1', 'video/webm;codecs=vp9,opus', 'video/webm'];
     const mime = tipos.find(function (t) { return MediaRecorder.isTypeSupported(t); }) || '';
     st.chunks = [];
-    const taxa = st.cfg.video === 1080 ? 6000000 : 2500000;
+    const taxa = st.cfg.video === 1080 ? 2500000 : 1200000;
     st.recorder = new MediaRecorder(st.stream, mime ? { mimeType: mime, videoBitsPerSecond: taxa } : undefined);
     st.recorder.ondataavailable = function (e) { if (e.data.size) st.chunks.push(e.data); };
     st.recorder.onstop = function () {
@@ -1353,7 +1346,6 @@
   }
 
   /* ícone da câmera no composer: toque = foto, segurar = vídeo */
-  function ehIphoneApp() { return /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1); }
   function ligarBotaoCamera() {
     const btn = $('#btnCamera');
     // Android: com foto e vídeo juntos no "accept", o Chrome mostra a lista (arquivos, câmera, vídeo) em vez de abrir a câmera.
@@ -1366,11 +1358,6 @@
       segurou = false;
       timer = setTimeout(async function () {
         segurou = true;
-        // iPhone: a câmera do sistema aberta pelo navegador grava vídeo em baixa resolução; a câmera do app
-        // grava em 1080p e o vídeo é compactado para 720p só na hora de enviar. Android segue com a câmera do sistema.
-        if (ehIphoneApp() && navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.MediaRecorder) {
-          st.autoGravar = true; abrirCamera(); return;
-        }
         $('#inpVideo').click();  // segurar = câmera nativa do telefone (vídeo)
       }, 450);
     };
@@ -2254,14 +2241,13 @@
   async function carregarCfg() {
     const c = await DB.cfg('servidor');
     if (c) st.cfg = Object.assign(st.cfg, c);
-    if (!st.cfg.videoEscolhido) st.cfg.video = 1080;   // o antigo padrão era 720p: grava em boa resolução e compacta só no envio
     $('#cfgEmpresa').value = st.cfg.empresa || '';
     $('#cfgCidade').value = st.cfg.cidade || '';
     $('#cfgTelefone').value = st.cfg.telefone || '';
     $('#cfgEmail').value = st.cfg.email || '';
     mostrarLogo();
     $('#cfgQualidade').value = String(st.cfg.qualidade || 0.82);
-    $('#cfgVideo').value = String(st.cfg.video || 1080);
+    $('#cfgVideo').value = String(st.cfg.video || 720);
     const u = await DB.uso();
     $('#usoDisco').textContent = bytesFmt(u.usado) + (u.cota ? ' de ' + bytesFmt(u.cota) : '');
     const q = await Sync.quemSou();
@@ -2277,8 +2263,7 @@
       telefone: $('#cfgTelefone').value.trim(),
       email: $('#cfgEmail').value.trim(),
       qualidade: parseFloat($('#cfgQualidade').value),
-      video: parseInt($('#cfgVideo').value, 10),
-      videoEscolhido: true
+      video: parseInt($('#cfgVideo').value, 10)
     });
     await DB.cfg('servidor', st.cfg);
     toast('Ajustes salvos');
