@@ -955,6 +955,7 @@ header.topo{background:linear-gradient(135deg,#1B7A43,#146034)}
 .lado .n{margin-left:auto}
 .baixo button{display:flex;flex-direction:column;align-items:center;gap:3px;padding:9px 4px 8px;font-size:12px;min-width:0}
 .baixo button[aria-current="page"]{color:var(--verde-escuro);font-weight:700}
+.baixo button>span:not(.n){white-space:nowrap;font-size:min(12px,2.85vw)}
 .baixo .n{position:absolute;top:4px;left:calc(50% + 8px)}
 @media(max-width:899px){
   body{padding-bottom:calc(78px + env(safe-area-inset-bottom,0px))}
@@ -1201,13 +1202,15 @@ ${AGRO_CSS}
     timeline: SVG('<rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.3" cy="6.7" r="1" fill="currentColor"/>'),
     campo: SVG('<path d="M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.5C5 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>'),
     lavoura: SVG('<path d="M12 21V11"/><path d="M12 11c0-4 2.5-6 7-6 0 4-2.5 6-7 6z"/><path d="M12 14c0-3-2-5-6-5 0 3.2 2 5 6 5z"/>'),
+    mapas: SVG('<path d="M9 4 3 6.5V20l6-2.5 6 2.5 6-2.5V4l-6 2.5L9 4z"/><path d="M9 4v13.5M15 6.5V20"/>'),
     gestao: SVG('<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.6-3.6 3.2-5.5 6.5-5.5s5.9 1.9 6.5 5.5"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14.8c2 .6 3.2 2.3 3.5 5.2"/>')
   };
   var AREAS = [
     { id: 'visao', nome: 'Visão geral', abas: ['dash'] },
     { id: 'timeline', nome: 'Timeline', abas: ['timeline'] },
     { id: 'campo', nome: 'Campo', abas: ['rels', 'agenda'] },
-    { id: 'lavoura', nome: 'Lavoura', abas: ['plantio', 'mapas', 'recs', 'custo', 'acessos'] },
+    { id: 'lavoura', nome: 'Lavoura', abas: ['plantio', 'recs', 'custo', 'acessos'] },
+    { id: 'mapas', nome: 'Mapas', abas: ['mapas'] },
     { id: 'gestao', nome: 'Gestão', abas: ['contas', 'modulos', 'equipe'] }
   ];
   var gestaoN = 0, ultimaAba = {};
