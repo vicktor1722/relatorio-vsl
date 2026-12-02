@@ -41,18 +41,29 @@ export async function apagarObservacaoAntiga(env) {
    botão do painel faz. Cada um só é marcado como feito quando der certo (sem o preço do porto, tenta na próxima). */
 const COTACOES_1311 = [
   { chave: 'calib:pontes-1311', municipio: 'Pontes e Lacerda', disp: 128 },
-  { chave: 'calib:comodoro-1311', municipio: 'Comodoro', disp: 129 }
+  { chave: 'calib:comodoro-1311', municipio: 'Comodoro', disp: 129 },
+  // 02/12/2026: Bolívia (San Ignacio) — Cargill pagando US$ 398,00 por tonelada na soja disponível
+  { chave: 'calib:bolivia-0212', nome: 'Bolívia', bolivia: { usd_t: 398, data: '2026-12-02' } }
 ];
 export async function calibrarPontes1311(env) {
   const out = {};
   for (const c of COTACOES_1311) {
     const feito = await env.DB.prepare('SELECT valor FROM config WHERE chave = ?').bind(c.chave).first().catch(() => null);
-    if (feito) { out[c.municipio] = JSON.parse(feito.valor); continue; }
-    const cal = await salvarCalibracao(env, { municipio: c.municipio, uf: 'MT', disp: c.disp });
-    const p = (cal.pontos || []).filter((x) => x.municipio === c.municipio)[0] || null;
-    const r = { em: new Date().toISOString(), ponto: p };
+    const nome = c.municipio || c.nome;
+    if (feito) { out[nome] = JSON.parse(feito.valor); continue; }
+    let r;
+    try {
+    if (c.bolivia) {
+      const cal = await salvarCalibracao(env, { bolivia: c.bolivia });
+      r = { em: new Date().toISOString(), bolivia: cal.bolivia || null };
+    } else {
+      const cal = await salvarCalibracao(env, { municipio: c.municipio, uf: 'MT', disp: c.disp });
+      const p = (cal.pontos || []).filter((x) => x.municipio === c.municipio)[0] || null;
+      r = { em: new Date().toISOString(), ponto: p };
+    }
+    } catch (e) { console.log('calibração ' + nome + ':', e.message); continue; }   // um que falhe não segura os outros (tenta de novo depois)
     await env.DB.prepare('INSERT INTO config (chave, valor) VALUES (?, ?) ON CONFLICT(chave) DO UPDATE SET valor = excluded.valor').bind(c.chave, JSON.stringify(r)).run();
-    out[c.municipio] = r;
+    out[nome] = r;
   }
   return out;
 }
