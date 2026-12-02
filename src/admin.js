@@ -1207,7 +1207,7 @@ ${AGRO_CSS}
     { id: 'visao', nome: 'Visão geral', abas: ['dash'] },
     { id: 'timeline', nome: 'Timeline', abas: ['timeline'] },
     { id: 'campo', nome: 'Campo', abas: ['rels', 'agenda'] },
-    { id: 'lavoura', nome: 'Lavoura', abas: ['plantio', 'recs', 'custo', 'acessos'] },
+    { id: 'lavoura', nome: 'Lavoura', abas: ['plantio', 'mapas', 'recs', 'custo', 'acessos'] },
     { id: 'gestao', nome: 'Gestão', abas: ['contas', 'modulos', 'equipe'] }
   ];
   var gestaoN = 0, ultimaAba = {};

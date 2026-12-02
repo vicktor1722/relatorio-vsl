@@ -10,6 +10,7 @@ import { EXPORTA_CHUVA_JS } from './exportachuva.js';
 
 export const AGRO_ABAS =
   '<button data-aba="plantio" id="abaPlantio" style="display:none">Plantio</button>' +
+  '<button data-aba="mapas" id="abaMapas" style="display:none">🗺️ Mapas</button>' +
   '<button data-aba="recs" id="abaRecs" style="display:none">Recomendações</button>' +
   '<button data-aba="agenda" id="abaAgenda" style="display:none">📅 Calendário</button>' +
   '<button data-aba="custo" id="abaCusto" style="display:none">Custo × produção</button>' +
@@ -18,6 +19,7 @@ export const AGRO_ABAS =
 
 export const AGRO_PAINEIS = `
     <section class="painel" id="pPlantio"><div id="agPlantio" class="ag-tela"></div></section>
+    <section class="painel" id="pMapas"><div id="agMapas" class="ag-tela"></div></section>
     <section class="painel" id="pRecs"><div id="agRecs" class="ag-tela"></div></section>
     <section class="painel" id="pAgenda"><div id="agAgenda"><div class="aviso">Carregando…</div></div><script src="/planopdf.js" defer></script></section>
     <section class="painel" id="pCusto"><div id="agCusto"><div class="aviso">Carregando…</div></div></section>
@@ -156,6 +158,18 @@ export const AGRO_CSS = `
 .ag-lapis{border:1px solid #cfe3d6;background:#E8F4EC;border-radius:8px;padding:2px 7px;font-size:14px;margin-left:6px;cursor:pointer;vertical-align:middle}
 .ag-ren{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.ag-ren input{font-size:16px;padding:7px 10px;border:2px solid var(--verde,#1B7A43);border-radius:8px;width:170px;max-width:100%}
 .ag-ren .btn{padding:8px 12px;width:auto;margin:0}.ag-ren-err{color:#C0392B}
+.mp-card{background:#fff;border:2px solid var(--verde,#1B7A43);border-radius:14px;padding:12px 14px;margin:10px 0 14px;box-shadow:0 2px 10px rgba(0,0,0,.06)}
+.mp-card .mp-tit{font-size:13px;color:#6B7B72;margin-bottom:6px}.mp-card .mp-tit b{color:#14301F;font-size:16px}
+.mp-card .mp-lin{display:flex;gap:8px;align-items:center}
+.mp-card input{flex:1;min-width:0;font-size:17px;padding:10px 12px;border:1.5px solid #cfd8d2;border-radius:10px}
+.mp-card input:focus{outline:none;border-color:var(--verde,#1B7A43)}
+.mp-card .btn{width:auto;margin:0;padding:10px 16px}
+.mp-card .mp-acoes{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:8px}
+.mp-card .mp-acoes small{color:#6B7B72;font-size:12px;line-height:1.35}
+.mp-card .mp-cancel{border:0;background:none;color:#6B7B72;font-size:14px;cursor:pointer;padding:4px 0;white-space:nowrap}
+.mp-card .ag-ren-err{display:block;font-size:13.5px;margin-top:6px}
+.mp-lista .lista-item{cursor:pointer}.mp-lista .lista-item.on{background:#E8F4EC;border-color:#9FD0B1}
+.mp-lista .mp-ed{margin-left:auto;align-self:center;border:1px solid #cfe3d6;background:#E8F4EC;border-radius:8px;padding:5px 10px;font-size:14px;cursor:pointer}
 .ag-chip{padding:7px 12px;border-radius:16px;background:#fff;border:1px solid var(--linha);font-size:13px}
 .ag-chip.on{background:var(--verde);color:#fff;border-color:var(--verde)}
 .ag-dica{font-size:12.5px;color:var(--texto-fraco);margin:2px 0 12px;line-height:1.4}
@@ -965,6 +979,7 @@ ${EXPORTA_CHUVA_JS}
     if (a) a.style.display = ST.mod.plantio ? '' : 'none';
     if (b) b.style.display = ST.mod.recomendacoes ? '' : 'none';
     var c = document.getElementById('abaCusto'); if (c) c.style.display = (ST.mod.plantio || ST.mod.recomendacoes) ? '' : 'none';
+    var mp = document.getElementById('abaMapas'); if (mp) mp.style.display = (ST.mod.plantio || ST.mod.recomendacoes) ? '' : 'none';
     var ag = document.getElementById('abaAgenda'); if (ag) ag.style.display = '';   // calendário para todas as contas
     var ab = document.getElementById('abaAcessos'); if (ab) ab.style.display = (ST.mod.plantio || ST.mod.recomendacoes) ? '' : 'none';
   }
@@ -1048,7 +1063,7 @@ ${EXPORTA_CHUVA_JS}
 
   /* ---------------- telas (dentro das abas do painel) ---------------- */
   function pintar(el, titulo, sub, acoes, corpo) {
-    var topo = (el === tP && !P.ed) || (el === tR && (R.view === 'lista' || R.view === 'cal' || R.view === 'estoque'));
+    var topo = (el === tP && !P.ed) || el === tM || (el === tR && (R.view === 'lista' || R.view === 'cal' || R.view === 'estoque'));
     var y = window.pageYOffset;
     el.innerHTML = '<div class="ag-hd">' + (topo ? '' : '<button class="ag-volta" data-a="voltar">←</button>') + '<div class="info"><h1>' + esc(titulo) + '</h1><p>' + esc(sub || '') +
       '</p></div>' + (acoes ? '<div class="acoes">' + acoes + '</div>' : '') + '</div><div class="conteudo">' + corpo + '</div>';
@@ -1394,6 +1409,73 @@ ${EXPORTA_CHUVA_JS}
     enfileirar('/api/agro/plantio', { fazenda_id: P.faz, safra: P.safra, talhoes: enviar });
     P.sel = []; toast(limpar ? 'Plantio limpo' : 'Plantio salvo' + (alvo.length > 1 ? ' em ' + alvo.length + ' talhões' : ''));
     P.ed = null; P.outros = []; pintarPlantio();
+  }
+
+  /* ---------------- Mapas: o mapa de cada fazenda e o nome dos talhões ----------------
+     Toque num talhão (no mapa ou na lista) e troque o nome: muda em tudo da fazenda (mapa, relatórios,
+     plantio, colheita, recomendações e app de campo). Talhão em partes (mesmo nome): troca em todas. */
+  var tM = null, M = { faz: '', prod: '', sel: '', v: '', ind: false, erro: '' };
+  function abrirMapas() {
+    M.faz = M.faz && fazDe(M.faz) ? M.faz : fazPadrao(); M.prod = produtorDe(fazDe(M.faz)); M.sel = ''; M.erro = '';
+    pintarMapas();
+    baixar().then(function (ok) { if (ok && !M.ind) pintarMapas(); });
+  }
+  function pintarMapas() {
+    var f = fazDe(M.faz), tl = talhoesDe(f), ha = tl.reduce(function (s, t) { return s + (t.ha || 0); }, 0);
+    if (M.sel && !tl.some(function (t) { return t.nome === M.sel; })) M.sel = '';
+    var t0 = M.sel ? tl.filter(function (t) { return t.nome === M.sel; })[0] : null;
+    var card = t0 ? '<div class="mp-card" id="mpCard"><div class="mp-tit">Nome do talhão <b>' + esc(t0.nome) + '</b>' + (t0.ha ? ' · ' + fmt(t0.ha) + ' ha' : '') + (t0.partes > 1 ? ' · ' + t0.partes + ' partes' : '') + '</div>' +
+      '<div class="mp-lin"><input id="mpNome" maxlength="80" value="' + esc(M.v) + '" aria-label="Nome novo do talhão"' + (M.ind ? ' disabled' : '') + '>' +
+      '<button class="btn" data-a="msalvar"' + (M.ind ? ' disabled' : '') + '>' + (M.ind ? 'Salvando…' : 'Salvar') + '</button></div>' +
+      (M.erro ? '<span class="ag-ren-err">⚠ ' + esc(M.erro) + '</span>' : '') +
+      '<div class="mp-acoes"><small>Troca em todo lugar: mapa, plantio, colheita, recomendações, relatórios e app de campo' + (t0.partes > 1 ? ' (todas as partes)' : '') + '.</small><button class="mp-cancel" data-a="mcancel">Cancelar</button></div></div>' : '';
+    var lista = tl.map(function (t) {
+      return '<div class="lista-item' + (t.nome === M.sel ? ' on' : '') + '" data-a="mtal" data-v="' + esc(t.nome) + '"><div class="ic">🗺️</div><div class="txt"><b>' + esc(t.nome) + '</b><span>' +
+        (t.ha ? fmt(t.ha) + ' ha' : '') + (t.partes > 1 ? ' · ' + t.partes + ' partes' : '') + '</span></div><button class="mp-ed" data-a="mtal" data-v="' + esc(t.nome) + '" title="Editar o nome">✏️</button></div>';
+    }).join('');
+    pintar(tM, 'Mapas dos talhões', tl.length ? tl.length + (tl.length === 1 ? ' talhão' : ' talhões') + (ha ? ' · ' + fmt(ha) + ' ha' : '') : 'sem talhões', '',
+      campoProd(M) + '<div class="campo"><label>Fazenda</label><select data-c="faz">' + opcoesFaz(M.faz, M.prod) + '</select></div>' +
+      (tl.length ? '<div class="ag-dica">👆 Toque num talhão do mapa (ou da lista) para editar o nome.</div><div class="ag-mapa">' + mapaSVG(f, M.sel ? [M.sel] : [], 'mtal') + '</div>' + card +
+        '<div class="mp-lista">' + lista + '</div>' : '<div class="aviso">Esta fazenda ainda não tem talhões. Importe o KML em Produtores e fazendas.</div>'));
+    if (!fazendas().length) $('.conteudo', tM).innerHTML = '<div class="aviso">Nenhuma fazenda com talhões. Importe o KML em Produtores e fazendas.</div>';
+    var inp = tM.querySelector('#mpNome');
+    if (inp) {
+      inp.oninput = function () { M.v = inp.value; M.erro = ''; };
+      inp.onkeydown = function (ev) { if (ev.key === 'Enter') { ev.preventDefault(); mapaRenomear(); } if (ev.key === 'Escape') { M.sel = ''; pintarMapas(); } };
+    }
+  }
+  function cliqueMapas(a, v) {
+    if (a === 'mtal') {
+      if (M.ind) return;
+      if (M.sel === v) { M.sel = ''; pintarMapas(); return; }
+      M.sel = v; M.v = v; M.erro = ''; pintarMapas();
+      var cd = tM.querySelector('#mpCard'); if (cd) { var r = cd.getBoundingClientRect(); if (r.top < 70 || r.bottom > window.innerHeight) cd.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
+      var inp = tM.querySelector('#mpNome'); if (inp) { inp.focus({ preventScroll: true }); try { inp.select(); } catch (e) {} }
+      return;
+    }
+    if (a === 'mcancel') { M.sel = ''; M.erro = ''; pintarMapas(); return; }
+    if (a === 'msalvar') { mapaRenomear(); return; }
+  }
+  function mudancaMapas(sel) {
+    if (sel.dataset.c === 'prod') { trocaProd(M, sel.value); M.sel = ''; pintarMapas(); }
+    else if (sel.dataset.c === 'faz') { M.faz = sel.value; M.sel = ''; ST.ult.faz = M.faz; gravar(); pintarMapas(); }
+  }
+  async function mapaRenomear() {
+    if (!M.sel || M.ind) return;
+    var de = M.sel, para = String(M.v || '').trim().replace(/ +/g, ' ');
+    if (!para) { M.erro = 'Informe o nome novo do talhão'; pintarMapas(); return; }
+    if (para === de) { M.sel = ''; pintarMapas(); return; }
+    if (talhoesDe(fazDe(M.faz)).some(function (t) { return t.nome.toLowerCase() === para.toLowerCase(); })) { M.erro = 'Já existe um talhão "' + para + '" nesta fazenda: escolha outro nome'; pintarMapas(); return; }
+    M.ind = true; M.erro = ''; pintarMapas();
+    try {
+      await api('/api/agro/talhao/renomear', { fazenda_id: M.faz, de: de, para: para });
+    } catch (e) { M.ind = false; M.erro = e.message || 'Não foi possível trocar o nome'; pintarMapas(); return; }
+    var f = fazDe(M.faz);
+    if (f && f.talhoes && f.talhoes.features) f.talhoes.features.forEach(function (ft) { var pp = ft.properties || {}; if (String(pp.nome || '') === de) pp.nome = para; });
+    ST.plantio.forEach(function (r) { if (r.fazenda_id === M.faz && r.talhao === de) r.talhao = para; });
+    M.ind = false; M.sel = ''; gravar(); pintarMapas();
+    toast('✔ Talhão renomeado: ' + de + ' → ' + para);
+    baixar().then(function (ok) { if (ok && !M.ind) pintarMapas(); });
   }
 
   function abrirPlantio() {
@@ -2915,6 +2997,8 @@ ${EXPORTA_CHUVA_JS}
       iniciado = true;
       tP = document.getElementById('agPlantio'); tR = document.getElementById('agRecs');
       ligarTela(tP, cliquePlantio, mudancaPlantio); ligarTela(tR, cliqueRecs, mudancaRecs);
+      tM = document.getElementById('agMapas'); if (tM) ligarTela(tM, cliqueMapas, mudancaMapas);
+      var amp = document.getElementById('abaMapas'); if (amp) amp.addEventListener('click', function () { abrirMapas(); });
       tP.addEventListener('input', function (ev) {
         var n = ev.target;
         if (n.dataset && n.dataset.k && n.tagName === 'INPUT') entradaPlantio(n);
