@@ -1299,7 +1299,7 @@ body.sem-rolar{overflow:hidden}
 
   function vistaPlantio() {
     var areas = areasMapa(), pl = {}, lanc = [];
-    (D.plantio || []).forEach(function (p) { pl[p.talhao] = p; var mv = (p.lanc || []).some(function (x) { return x.v; }); (p.lanc || []).forEach(function (x) { lanc.push({ t: p.talhao, d: x.d, ha: x.ha, por: x.por, sem: x.sem, esp: x.esp, aj: x.aj, vv: mv ? (x.v || p.variedade || '') : '' }); }); });
+    (D.plantio || []).forEach(function (p) { pl[p.talhao] = p; var mv = (p.lanc || []).some(function (x) { return x.v; }); (p.lanc || []).forEach(function (x) { lanc.push({ t: p.talhao, d: x.d, ha: x.ha, id: x.id || '', por: x.por, sem: x.sem, esp: x.esp, aj: x.aj, vv: mv ? (x.v || p.variedade || '') : '' }); }); });
     lanc.sort(function (a, b) { return a.d < b.d ? 1 : a.d > b.d ? -1 : porNome(a.t, b.t); });
     var nomes = Object.keys(areas).concat(Object.keys(pl).filter(function (t) { return !(t in areas); })).sort(porNome);
     var lin = nomes.map(function (t) {
@@ -1317,15 +1317,15 @@ body.sem-rolar{overflow:hidden}
     if (lanc.length) h += '<h2 class="talhao">Lançamentos por dia</h2>' + lanc.slice(0, 40).map(function (x) {
       return '<div class="lanc"><div class="t"><b>' + dataBR(x.d) + ' · ' + esc(x.t) + ' · ' + n(x.ha, 1) + ' ha</b><small>' + (x.vv ? '🌾 ' + esc(x.vv) + ' · ' : '') +
         (x.sem ? '🌱 ' + n(x.sem, 1) + ' sem/m · ' + n(x.esp) + ' cm · ' + n(x.sem * 1000000 / x.esp) + ' sem/ha · ' : '') + esc(x.por || 'lançado') + '</small></div>' +
-        (gerente && !D.todas && !x.aj ? '<button data-apl="' + esc(x.t) + '|' + esc(x.d) + '">apagar</button>' : '') + '</div>';
+        (gerente && !D.todas && !x.aj ? '<button data-apl="' + esc(x.t) + '|' + esc(x.d) + '|' + esc(x.id || '') + '|' + x.ha + '">apagar</button>' : '') + '</div>';
     }).join('');
     $('#conteudo').innerHTML = h;
     DPG.ligar($('#conteudo'), GR.plantio, pintar);
     var bl = document.getElementById('btnLancPl'); if (bl) bl.onclick = function () { folhaPlantio(); };
     document.querySelectorAll('[data-apl]').forEach(function (b) { b.onclick = function () {
       var p = b.dataset.apl.split('|');
-      if (!confirm('Apagar o lançamento de ' + dataBR(p[1]) + ' em ' + p[0] + '?')) return;
-      enviarPlantio({ talhao: p[0], data: p[1], apagar: true }, 'Lançamento apagado');
+      if (!confirm('Apagar o lançamento de ' + dataBR(p[1]) + ' em ' + p[0] + ' (' + nHa(Number(p[3]) || 0) + ' ha)?')) return;
+      enviarPlantio({ talhao: p[0], data: p[1], apagar: true, id: p[2] || '', ha_lanc: Number(p[3]) || 0 }, 'Lançamento apagado');
     }; });
   }
   var CULT = null;
@@ -1360,7 +1360,7 @@ body.sem-rolar{overflow:hidden}
       '<div id="pVarBox"></div>' +
       '<button class="btn" id="pOk">✔ Salvar</button><button class="btn sec" id="pNao">Cancelar</button></div>';
     document.body.appendChild(v);
-    var st = { emp: '', vari: '', outra: false, tal: null };
+    var st = { emp: '', vari: '', outra: false, tal: null, reg: 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8) };   // reg: o mesmo envio repetido não duplica
     // variedades que o talhão já tem (a principal e as outras já lançadas)
     function varsDoTalhao(p) {
       var l = []; if (p.variedade) l.push(p.variedade);
@@ -1437,7 +1437,7 @@ body.sem-rolar{overflow:hidden}
       var t = v.querySelector('#pTal').value, d = v.querySelector('#pData').value, ha = Number(String(v.querySelector('#pHa').value || '').replace(',', '.'));
       if (!t) { v.querySelector('#pTal').focus(); return; }   // só o talhão precisa ser escolhido
       this.disabled = true;
-      var ok = await enviarPlantio({ talhao: t, data: d, ha: ha > 0 ? ha : '', cultura: v.querySelector('#pCult').value, variedade: st.vari, sem_m: num2('#pSem'), espac_cm: num2('#pEsp') },
+      var ok = await enviarPlantio({ talhao: t, data: d, ha: ha > 0 ? ha : '', cultura: v.querySelector('#pCult').value, variedade: st.vari, sem_m: num2('#pSem'), espac_cm: num2('#pEsp'), reg_id: st.reg },
         function (r) { return r && r.completo ? '✔ ' + t + ' já está todo plantado' : '✔ Plantio lançado: ' + t + ' · ' + nHa(r && r.ha ? r.ha : ha) + ' ha'; });
       if (ok) v.remove(); else this.disabled = false;
     };
