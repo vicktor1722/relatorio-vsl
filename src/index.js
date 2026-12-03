@@ -355,23 +355,6 @@ export default {
       if (rota === '/api/status/limpeza') { const c = await env.DB.prepare("SELECT valor FROM config WHERE chave = 'limpeza:protocolos-1211'").first().catch(() => null); return json(c ? JSON.parse(c.valor) : { pendente: true }); }
       // consulta temporária (protegida por chave), só leitura: plantio da La Gloria (conferir a % plantada)
       if (rota === '/api/status/renomeio-rs') return json(await statusRenomeioRS(env));
-      // TEMPORÁRIA (remover depois): conferir o plantio do talhão 154 lançado pelo acesso da fazenda (só leitura)
-      if (rota === '/api/status/th154') {
-        const kk = url.searchParams.get('k') || '';
-        const hh = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(kk)))].map((b) => b.toString(16).padStart(2, '0')).join('');
-        if (hh !== '94533c2a8fd4cd24bf95298cf1f979fb25e65e770f5a67b49c26507830d02d13') return json({ erro: 'não encontrado' }, 404);
-        const { results: soltos } = await env.DB.prepare("SELECT fazenda_id, safra, talhao, usuario_id, cultura, variedade, data_plantio, data_emerg, partes, lanc, atualizado_em FROM plantio WHERE talhao LIKE '%154%'").all();
-        const { results: fz } = await env.DB.prepare("SELECT id, nome, usuario_id, talhoes, atualizado_em FROM fazendas WHERE talhoes LIKE '%154%'").all();
-        const out = { soltos: soltos || [], fazendas: [] };
-        for (const f of fz || []) {
-          let gj = null; try { gj = JSON.parse(f.talhoes || 'null'); } catch (e) { gj = null; }
-          const nomes = ((gj && gj.features) || []).map((x) => x.properties || {}).filter((pp) => String(pp.nome || pp.name || '').includes('154')).map((pp) => ({ nome: pp.nome || pp.name, id: pp.id, ha: pp.area_ha }));
-          const pl = await env.DB.prepare('SELECT talhao, safra, usuario_id, cultura, variedade, data_plantio, partes, lanc, atualizado_em FROM plantio WHERE fazenda_id = ? ORDER BY atualizado_em DESC LIMIT 60').bind(f.id).all().catch(() => ({ results: [] }));
-          const ac = await env.DB.prepare("SELECT * FROM acessos_fazenda WHERE dono_id = ?").bind(f.usuario_id).all().catch((e) => ({ results: [{ erro: e.message }] }));
-          out.fazendas.push({ id: f.id, nome: f.nome, dono: f.usuario_id, mapa_atualizado: f.atualizado_em, nomes154: nomes, n_talhoes: ((gj && gj.features) || []).length, plantio_recente: pl.results || [], acessos: (ac.results || []).map((a) => ({ id: a.id, papel: a.papel, fazendas: a.fazendas, nome: a.nome, ativo: a.ativo, ultimo: a.ultimo_acesso })) });
-        }
-        return json(out);
-      }
       if (rota === '/api/status/renomeio') { const c = await env.DB.prepare("SELECT valor FROM config WHERE chave = 'renomeio:pindaituba-127'").first().catch(() => null); return json(c ? JSON.parse(c.valor) : { feito: false }); }
       // diagnóstico só de tamanhos (sem nomes nem conteúdo): ajuda a achar dado grande que estoura o processamento
       if (rota === '/api/status/tamanhos') {
