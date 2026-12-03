@@ -393,13 +393,14 @@ function evolucaoPlantio(mapa, plantio, hoje) {
   const tb = '<table class="pl-tab"><tr><th>' + tr('Data') + '</th><th>' + tr('Talhões') + '</th><th>ha</th><th>' + tr('Acumulado') + '</th></tr>' +
     ev.map((e) => '<tr><td>' + curta(e.d) + '</td><td>' + esc(e.tal.join(', ')) + '</td><td>' + fmt(e.ha) + '</td><td>' + fmt(e.cum) + '</td></tr>').join('') + '</table>';
   const dadosJs = JSON.stringify(ev.map((e) => ({ d: curta(e.d), tal: e.tal.join(', '), ha: fmt(e.ha), cum: fmt(e.cum), pc: fmt(e.cum / total * 100) })));
-  return '<h2 class="talhao">' + tr('Evolução do plantio') + '<small>' + tr('área acumulada') + '</small></h2>' +
-    '<div class="pl-stat"><b>' + fmt(ult.cum / total * 100) + '%</b> ' + tr('plantado') + ' <span>' + tr(fmt(ult.cum, 0) + ' de ' + fmt(total, 0) + ' ha') + '</span></div>' +
+  // plantio 100% concluído: o gráfico fica recolhido (só o título e o "100% plantado" à vista; toca para abrir)
+  return '<details class="mv-det pl-evo"' + (falta.length ? ' open' : '') + '><summary><h2 class="talhao">' + tr('Evolução do plantio') + '<small>' + tr('área acumulada') + '</small></h2>' +
+    '<div class="pl-stat"><b>' + fmt(ult.cum / total * 100) + '%</b> ' + tr('plantado') + ' <span>' + tr(fmt(ult.cum, 0) + ' de ' + fmt(total, 0) + ' ha') + '</span></div></summary>' +
     (falta.length ? '<div class="pl-falta">' + tr('Falta plantar:') + ' ' + esc(falta.map((p) => p.talhao).join(', ')) + ' · ' + fmt(hf) + ' ha</div>' : '') +
     (haFora ? '<div class="pl-falta">' + tr('Fora da conta (pastagem/pousio):') + ' ' + esc(Object.keys(naoPlanta).filter((t) => areas[t]).join(', ')) + ' · ' + fmt(haFora) + ' ha</div>' : '') +
     '<div class="pl-graf">' + g + '</div><div class="map-cap" id="plCap"></div>' +
     '<details class="pl-det"><summary>' + tr('Ver em tabela') + '</summary>' + tb + '</details>' +
-    '<script type="application/json" id="plDados">' + dadosJs.replace(/</g, '\\u003c') + '</script>';
+    '<script type="application/json" id="plDados">' + dadosJs.replace(/</g, '\\u003c') + '</script></details>';
 }
 
 /* ---------------- etiquetas dentro de cada talhão ---------------- */
