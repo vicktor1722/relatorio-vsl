@@ -8,6 +8,7 @@
    O app recebe a lista de trocas no /api/cadastro e ajusta as cópias guardadas no aparelho.
    ============================================================ */
 import { mudouDados } from './quadros.js';
+import { areaHa } from './kml.js';
 
 const CHAVE = 'renomeio:pindaituba-127';
 export const CHAVE_LISTA = 'renomeios:talhoes';
@@ -178,4 +179,48 @@ export async function renomearTalhao(env, fid, de, para) {
   } catch (e) { /* o servidor já trocou; só as cópias antigas do aparelho ficam com o nome velho */ }
   await mudouDados(env).catch(() => {});
   return { ok: true, de, para, relatorios: rels.length, recomendacoes: nRec };
+}
+
+/* ---------------- talhão novo desenhado no mapa de satélite do painel (Mapas) ----------------
+   Entra no mapa (KML) da fazenda como mais um polígono, com id próprio e a área calculada aqui.
+   Não aceita nome que já exista na fazenda (no mapa ou em algum lançamento). */
+export async function novoTalhao(env, fid, nome, pontos, modo) {
+  nome = String(nome || '').trim().replace(/\s+/g, ' ').slice(0, 80);
+  if (!nome) return { erro: 'Informe o nome do talhão' };
+  const pts = (Array.isArray(pontos) ? pontos : []).map((p) => [Number(p && p[0]), Number(p && p[1])])
+    .filter((p) => Number.isFinite(p[0]) && Number.isFinite(p[1]) && Math.abs(p[0]) <= 180 && Math.abs(p[1]) <= 90).slice(0, 5000);
+  if (pts.length < 3) return { erro: 'O contorno precisa de pelo menos 3 pontos' };
+  const a = pts[0], z = pts[pts.length - 1];
+  if (a[0] !== z[0] || a[1] !== z[1]) pts.push([a[0], a[1]]);
+  const area = areaHa([[pts]]);
+  if (!(area > 0.01)) return { erro: 'O contorno ficou sem área: confira os pontos' };
+  if (area > 100000) return { erro: 'Área grande demais: confira os pontos' };
+  const f = await env.DB.prepare('SELECT id, talhoes FROM fazendas WHERE id = ?').bind(fid).first();
+  if (!f) return { erro: 'fazenda não encontrada' };
+  let gj = null; try { gj = JSON.parse(f.talhoes || 'null'); } catch (e) { gj = null; }
+  if (!gj || !Array.isArray(gj.features)) gj = { type: 'FeatureCollection', features: [] };
+  const ja = 'Já existe um talhão "' + nome + '" nesta fazenda: escolha outro nome';
+  if (gj.features.some((ft) => nomeFt(ft).toLowerCase() === nome.toLowerCase())) return { erro: ja };
+  for (const t of ['plantio', 'colheita', 'chuva_talhao']) {
+    const r = await env.DB.prepare('SELECT 1 AS x FROM ' + t + ' WHERE fazenda_id = ? AND lower(talhao) = lower(?) LIMIT 1').bind(fid, nome).first().catch(() => null);
+    if (r) return { erro: ja + ' (há lançamentos com esse nome)' };
+  }
+  let maior = 0;
+  gj.features.forEach((ft) => {
+    const p = (ft && ft.properties) || {}, m = /^[A-Za-z]*(\d+)$/.exec(String(p.id || ''));
+    if (m) maior = Math.max(maior, Number(m[1]));
+    if (Number(p._ordem) > maior) maior = Number(p._ordem);
+  });
+  let n = maior + 1;
+  const ids = new Set(gj.features.map((x) => String((x && x.properties && x.properties.id) || '')));
+  while (ids.has('T' + n)) n++;
+  const ft = { type: 'Feature', properties: { nome, id: 'T' + n, _ordem: n, area_ha: area, desenho: 'mapa', criado_em: new Date().toISOString() },
+    geometry: { type: 'Polygon', coordinates: [pts] } };
+  gj.features.push(ft);
+  const total = Math.round(gj.features.reduce((s, x) => s + ((x.properties && Number(x.properties.area_ha)) || 0), 0) * 100) / 100;
+  try { await env.DB.prepare('ALTER TABLE fazendas ADD COLUMN resumo TEXT').run(); } catch (e) { /* já existe */ }
+  await env.DB.prepare("UPDATE fazendas SET talhoes = ?, n_talhoes = ?, area_ha = ?, resumo = NULL, atualizado_em = datetime('now') WHERE id = ?")
+    .bind(JSON.stringify(gj), gj.features.length, total, fid).run();
+  await mudouDados(env).catch(() => {});
+  return { ok: true, talhao: ft, n_talhoes: gj.features.length, area_ha: total };
 }

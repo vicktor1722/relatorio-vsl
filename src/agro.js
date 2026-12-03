@@ -16,7 +16,7 @@ import { safraAtual, safraPadrao } from './safras.js';
 import { haAplicada, lancComAjuste, partesDe, plantioPorDia } from './plantiodia.js';
 import { cicloDaConta, juntarPrevisao, previsaoTalhao } from './previsao.js';
 import { areasDaFazenda, comResumo, resumosDe } from './resumokml.js';
-import { renomearTalhao } from './renomeio.js';
+import { novoTalhao, renomearTalhao } from './renomeio.js';
 import { CATALOGO, FONTES_CULT, GMR_FAIXA, REGRA_PADRAO, nomeOficial, regraValida } from './cultivares.js';
 import { mercadoGeral } from './mercado.js';
 
@@ -671,6 +671,16 @@ export async function rotasAgro(env, req, me, rota, url) {
     const fp = fid ? await fazendaDoUsuario(env, me.id, fid) : null;
     if (!fp) return json({ erro: 'fazenda não encontrada' }, 404);
     const r = await renomearTalhao(env, fid, txt(b.de, 80), txt(b.para, 80));
+    return json(r, r.erro ? 400 : 200);
+  }
+
+  // talhão novo desenhado no mapa de satélite do painel (Mapas)
+  if (rota === '/api/agro/talhao/novo' && req.method === 'POST') {
+    const b = await req.json();
+    const fid = txt(b.fazenda_id, 80);
+    const fp = fid ? await fazendaDoUsuario(env, me.id, fid) : null;
+    if (!fp) return json({ erro: 'fazenda não encontrada' }, 404);
+    const r = await novoTalhao(env, fid, txt(b.nome, 80), b.pontos, 'mapa');
     return json(r, r.erro ? 400 : 200);
   }
 
