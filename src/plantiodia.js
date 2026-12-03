@@ -9,7 +9,7 @@ export function lerLanc(p) {
   try { l = JSON.parse((p && p.lanc) || '[]'); } catch (e) { l = []; }
   return (Array.isArray(l) ? l : []).filter((x) => x && /^\d{4}-\d{2}-\d{2}$/.test(x.d) && Number(x.ha) > 0)
     .map((x) => Object.assign({ d: x.d, ha: Number(x.ha), por: x.por || '' }, Number(x.sem) > 0 ? { sem: Number(x.sem) } : {}, Number(x.esp) > 0 ? { esp: Number(x.esp) } : {},
-      x.v && typeof x.v === 'string' ? { v: x.v } : {}, x.aj ? { aj: 1 } : {}))
+      x.v && typeof x.v === 'string' ? { v: x.v } : {}, x.aj ? { aj: 1 } : {}, x.id && typeof x.id === 'string' ? { id: x.id.slice(0, 40) } : {}))
     .sort((a, b) => (a.d < b.d ? -1 : a.d > b.d ? 1 : 0));
 }
 

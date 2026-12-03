@@ -650,8 +650,19 @@ export async function rotasPortal(env, req, rota, url, ctx) {
     esp = Math.round(esp * 10) / 10;
     if (!(esp >= 10 && esp <= 150)) esp = (ant && Number(ant.espac_cm)) || 0;
     if (!(sem > 0 && sem < 80)) sem = (ant && Number(ant.sem_m)) || 0;
-    // um lançamento por dia: lançar de novo no mesmo dia corrige o valor
-    let l = lerLanc(ant).filter((x) => x.d !== dataOk || x.aj);   // o ajuste do consultor (talhão inteiro) fica
+    // cada lançamento fica guardado, mesmo dois no mesmo dia (variedades ou turnos diferentes); para corrigir, apaga o errado.
+    // Antes, lançar de novo no mesmo dia trocava o anterior e um plantio sumia sem aviso.
+    let l = lerLanc(ant);
+    const regId = txt(b.reg_id, 40);
+    if (b.apagar) {
+      const idA = txt(b.id, 40), haA = Number(b.ha_lanc) || 0;
+      const i = idA ? l.findIndex((x) => !x.aj && x.id === idA)
+        : haA > 0 ? l.findIndex((x) => !x.aj && x.d === dataOk && Math.abs(x.ha - haA) < 0.005) : -1;
+      if (i >= 0) l.splice(i, 1);
+      else if (!idA && !(haA > 0)) l = l.filter((x) => x.d !== dataOk || x.aj);   // app antigo: apaga os do dia (o ajuste do consultor fica)
+    } else if (regId && l.some((x) => x.id === regId)) {
+      return json({ ok: true, ha: (l.find((x) => x.id === regId) || {}).ha || 0, data: dataOk, repetido: true });   // o mesmo envio de novo (toque duplo, rede): não duplica
+    }
     if (!b.apagar) {
       const outros = l.reduce((s, x) => s + x.ha, 0);
       const falta = Math.round(Math.max(0, area - outros) * 100) / 100;
@@ -660,7 +671,10 @@ export async function rotasPortal(env, req, rota, url, ctx) {
       // variedade diferente da principal do talhão: fica marcada no lançamento (talhão com mais de uma variedade)
       const vNova = variedadePadrao(txt(b.variedade, 80), txt(b.cultura, 20) || (ant && ant.cultura) || 'soja');
       const vOutra = vNova && ant && ant.variedade && vNova !== ant.variedade ? { v: vNova } : {};
-      if (ha > 0) l.push(Object.assign({ d: dataOk, ha, por: (a.nome || a.login) + ' (fazenda)' }, sem ? { sem } : {}, esp ? { esp } : {}, vOutra));
+      const novoL = Object.assign({ d: dataOk, ha, por: (a.nome || a.login) + ' (fazenda)' }, sem ? { sem } : {}, esp ? { esp } : {}, vOutra);
+      // app antigo (sem reg_id) reenviando o mesmo lançamento: não duplica
+      const igual = !regId && l.some((x) => !x.aj && x.d === novoL.d && Math.abs(x.ha - novoL.ha) < 0.005 && (x.v || '') === (novoL.v || '') && (x.sem || 0) === (novoL.sem || 0) && (x.esp || 0) === (novoL.esp || 0));
+      if (ha > 0 && !igual) l.push(Object.assign(novoL, { id: regId || ('l' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6)) }));
       // talhão já todo plantado: nada a somar (salva o resto normalmente)
     }
     l.sort((x, y) => (x.d < y.d ? -1 : 1));
