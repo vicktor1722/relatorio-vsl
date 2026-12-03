@@ -163,7 +163,7 @@ export const AGRO_CSS = `
 .mp-card .mp-lin{display:flex;gap:8px;align-items:center}
 .mp-card input{flex:1;min-width:0;font-size:17px;padding:10px 12px;border:1.5px solid #cfd8d2;border-radius:10px}
 .mp-card input:focus{outline:none;border-color:var(--verde,#1B7A43)}
-.mp-card .btn{width:auto;margin:0;padding:10px 16px}
+.mp-card .btn{width:auto;margin:0;padding:10px 16px}.mp-card.mp-ver{border-width:1.5px;border-color:#9FD0B1}.mp-card.mp-ver .btn{white-space:nowrap}
 .mp-card .mp-acoes{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:8px}
 .mp-card .mp-acoes small{color:#6B7B72;font-size:12px;line-height:1.35}
 .mp-card .mp-cancel{border:0;background:none;color:#6B7B72;font-size:14px;cursor:pointer;padding:4px 0;white-space:nowrap}
@@ -1414,9 +1414,9 @@ ${EXPORTA_CHUVA_JS}
   /* ---------------- Mapas: o mapa de cada fazenda e o nome dos talhões ----------------
      Toque num talhão (no mapa ou na lista) e troque o nome: muda em tudo da fazenda (mapa, relatórios,
      plantio, colheita, recomendações e app de campo). Talhão em partes (mesmo nome): troca em todas. */
-  var tM = null, M = { faz: '', prod: '', sel: '', v: '', ind: false, erro: '' };
+  var tM = null, M = { faz: '', prod: '', sel: '', ed: false, v: '', ind: false, erro: '' };
   function abrirMapas() {
-    M.faz = M.faz && fazDe(M.faz) ? M.faz : fazPadrao(); M.prod = produtorDe(fazDe(M.faz)); M.sel = ''; M.erro = '';
+    M.faz = M.faz && fazDe(M.faz) ? M.faz : fazPadrao(); M.prod = produtorDe(fazDe(M.faz)); M.sel = ''; M.ed = false; M.erro = '';
     pintarMapas();
     baixar().then(function (ok) { if (ok && !M.ind) pintarMapas(); });
   }
@@ -1424,47 +1424,59 @@ ${EXPORTA_CHUVA_JS}
     var f = fazDe(M.faz), tl = talhoesDe(f), ha = tl.reduce(function (s, t) { return s + (t.ha || 0); }, 0);
     if (M.sel && !tl.some(function (t) { return t.nome === M.sel; })) M.sel = '';
     var t0 = M.sel ? tl.filter(function (t) { return t.nome === M.sel; })[0] : null;
-    var card = t0 ? '<div class="mp-card" id="mpCard"><div class="mp-tit">Nome do talhão <b>' + esc(t0.nome) + '</b>' + (t0.ha ? ' · ' + fmt(t0.ha) + ' ha' : '') + (t0.partes > 1 ? ' · ' + t0.partes + ' partes' : '') + '</div>' +
+    var info0 = t0 ? (t0.ha ? ' · ' + fmt(t0.ha) + ' ha' : '') + (t0.partes > 1 ? ' · ' + t0.partes + ' partes' : '') : '';
+    var card = t0 && !M.ed ? '<div class="mp-card mp-ver" id="mpCard"><div class="mp-lin"><div class="mp-tit" style="margin:0;flex:1">Talhão <b>' + esc(t0.nome) + '</b>' + info0 + '</div>' +
+      '<button class="btn secundario" data-a="meditar">✏️ Editar nome</button></div>' +
+      '<div class="mp-acoes"><small>Toque em Editar nome para trocar.</small><button class="mp-cancel" data-a="mcancel">Fechar</button></div></div>'
+      : t0 ? '<div class="mp-card" id="mpCard"><div class="mp-tit">Nome do talhão <b>' + esc(t0.nome) + '</b>' + info0 + '</div>' +
       '<div class="mp-lin"><input id="mpNome" maxlength="80" value="' + esc(M.v) + '" aria-label="Nome novo do talhão"' + (M.ind ? ' disabled' : '') + '>' +
       '<button class="btn" data-a="msalvar"' + (M.ind ? ' disabled' : '') + '>' + (M.ind ? 'Salvando…' : 'Salvar') + '</button></div>' +
       (M.erro ? '<span class="ag-ren-err">⚠ ' + esc(M.erro) + '</span>' : '') +
       '<div class="mp-acoes"><small>Troca em todo lugar: mapa, plantio, colheita, recomendações, relatórios e app de campo' + (t0.partes > 1 ? ' (todas as partes)' : '') + '.</small><button class="mp-cancel" data-a="mcancel">Cancelar</button></div></div>' : '';
     var lista = tl.map(function (t) {
       return '<div class="lista-item' + (t.nome === M.sel ? ' on' : '') + '" data-a="mtal" data-v="' + esc(t.nome) + '"><div class="ic">🗺️</div><div class="txt"><b>' + esc(t.nome) + '</b><span>' +
-        (t.ha ? fmt(t.ha) + ' ha' : '') + (t.partes > 1 ? ' · ' + t.partes + ' partes' : '') + '</span></div><button class="mp-ed" data-a="mtal" data-v="' + esc(t.nome) + '" title="Editar o nome">✏️</button></div>';
+        (t.ha ? fmt(t.ha) + ' ha' : '') + (t.partes > 1 ? ' · ' + t.partes + ' partes' : '') + '</span></div><button class="mp-ed" data-a="mlapis" data-v="' + esc(t.nome) + '" title="Editar o nome">✏️</button></div>';
     }).join('');
     pintar(tM, 'Mapas dos talhões', tl.length ? tl.length + (tl.length === 1 ? ' talhão' : ' talhões') + (ha ? ' · ' + fmt(ha) + ' ha' : '') : 'sem talhões', '',
       campoProd(M) + '<div class="campo"><label>Fazenda</label><select data-c="faz">' + opcoesFaz(M.faz, M.prod) + '</select></div>' +
-      (tl.length ? '<div class="ag-dica">👆 Toque num talhão do mapa (ou da lista) para editar o nome.</div><div class="ag-mapa">' + mapaSVG(f, M.sel ? [M.sel] : [], 'mtal') + '</div>' + card +
+      (tl.length ? '<div class="ag-dica">👆 Toque num talhão do mapa (ou da lista) para ver; para trocar o nome, toque em ✏️ Editar.</div><div class="ag-mapa">' + mapaSVG(f, M.sel ? [M.sel] : [], 'mtal') + '</div>' + card +
         '<div class="mp-lista">' + lista + '</div>' : '<div class="aviso">Esta fazenda ainda não tem talhões. Importe o KML em Produtores e fazendas.</div>'));
     if (!fazendas().length) $('.conteudo', tM).innerHTML = '<div class="aviso">Nenhuma fazenda com talhões. Importe o KML em Produtores e fazendas.</div>';
     var inp = tM.querySelector('#mpNome');
     if (inp) {
       inp.oninput = function () { M.v = inp.value; M.erro = ''; };
-      inp.onkeydown = function (ev) { if (ev.key === 'Enter') { ev.preventDefault(); mapaRenomear(); } if (ev.key === 'Escape') { M.sel = ''; pintarMapas(); } };
+      inp.onkeydown = function (ev) { if (ev.key === 'Enter') { ev.preventDefault(); mapaRenomear(); } if (ev.key === 'Escape') { M.ed = false; pintarMapas(); } };
     }
   }
   function cliqueMapas(a, v) {
-    if (a === 'mtal') {
+    // tocar no talhão só seleciona (mostra o nome); editar só pelo botão ✏️, para não trocar sem querer
+    if (a === 'mtal' || a === 'mlapis') {
       if (M.ind) return;
-      if (M.sel === v) { M.sel = ''; pintarMapas(); return; }
-      M.sel = v; M.v = v; M.erro = ''; pintarMapas();
+      if (a === 'mtal' && M.sel === v && !M.ed) { M.sel = ''; pintarMapas(); return; }
+      if (a === 'mtal' && M.sel === v && M.ed) return;
+      M.sel = v; M.ed = a === 'mlapis'; M.v = v; M.erro = ''; pintarMapas();
       var cd = tM.querySelector('#mpCard'); if (cd) { var r = cd.getBoundingClientRect(); if (r.top < 70 || r.bottom > window.innerHeight) cd.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
-      var inp = tM.querySelector('#mpNome'); if (inp) { inp.focus({ preventScroll: true }); try { inp.select(); } catch (e) {} }
+      if (M.ed) { var inp = tM.querySelector('#mpNome'); if (inp) { inp.focus({ preventScroll: true }); try { inp.select(); } catch (e) {} } }
       return;
     }
-    if (a === 'mcancel') { M.sel = ''; M.erro = ''; pintarMapas(); return; }
+    if (a === 'meditar') {
+      if (!M.sel || M.ind) return;
+      M.ed = true; M.v = M.sel; M.erro = ''; pintarMapas();
+      var inp2 = tM.querySelector('#mpNome'); if (inp2) { inp2.focus({ preventScroll: true }); try { inp2.select(); } catch (e) {} }
+      return;
+    }
+    if (a === 'mcancel') { M.sel = ''; M.ed = false; M.erro = ''; pintarMapas(); return; }
     if (a === 'msalvar') { mapaRenomear(); return; }
   }
   function mudancaMapas(sel) {
-    if (sel.dataset.c === 'prod') { trocaProd(M, sel.value); M.sel = ''; pintarMapas(); }
-    else if (sel.dataset.c === 'faz') { M.faz = sel.value; M.sel = ''; ST.ult.faz = M.faz; gravar(); pintarMapas(); }
+    if (sel.dataset.c === 'prod') { trocaProd(M, sel.value); M.sel = ''; M.ed = false; pintarMapas(); }
+    else if (sel.dataset.c === 'faz') { M.faz = sel.value; M.sel = ''; M.ed = false; ST.ult.faz = M.faz; gravar(); pintarMapas(); }
   }
   async function mapaRenomear() {
     if (!M.sel || M.ind) return;
     var de = M.sel, para = String(M.v || '').trim().replace(/ +/g, ' ');
     if (!para) { M.erro = 'Informe o nome novo do talhão'; pintarMapas(); return; }
-    if (para === de) { M.sel = ''; pintarMapas(); return; }
+    if (para === de) { M.ed = false; pintarMapas(); return; }
     if (talhoesDe(fazDe(M.faz)).some(function (t) { return t.nome.toLowerCase() === para.toLowerCase(); })) { M.erro = 'Já existe um talhão "' + para + '" nesta fazenda: escolha outro nome'; pintarMapas(); return; }
     M.ind = true; M.erro = ''; pintarMapas();
     try {
@@ -1473,7 +1485,7 @@ ${EXPORTA_CHUVA_JS}
     var f = fazDe(M.faz);
     if (f && f.talhoes && f.talhoes.features) f.talhoes.features.forEach(function (ft) { var pp = ft.properties || {}; if (String(pp.nome || '') === de) pp.nome = para; });
     ST.plantio.forEach(function (r) { if (r.fazenda_id === M.faz && r.talhao === de) r.talhao = para; });
-    M.ind = false; M.sel = ''; gravar(); pintarMapas();
+    M.ind = false; M.sel = ''; M.ed = false; gravar(); pintarMapas();
     toast('✔ Talhão renomeado: ' + de + ' → ' + para);
     baixar().then(function (ok) { if (ok && !M.ind) pintarMapas(); });
   }
