@@ -355,19 +355,6 @@ export default {
       if (rota === '/api/status/limpeza') { const c = await env.DB.prepare("SELECT valor FROM config WHERE chave = 'limpeza:protocolos-1211'").first().catch(() => null); return json(c ? JSON.parse(c.valor) : { pendente: true }); }
       // consulta temporária (protegida por chave), só leitura: plantio da La Gloria (conferir a % plantada)
       if (rota === '/api/status/renomeio-rs') return json(await statusRenomeioRS(env));
-      // TEMPORÁRIA (remover depois): área que o portal usa no TH-154 da Recanto do Pindaituba (só leitura)
-      if (rota === '/api/status/th154') {
-        const kk = url.searchParams.get('k') || '';
-        const hh = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(kk)))].map((b) => b.toString(16).padStart(2, '0')).join('');
-        if (hh !== '76e7f862677304efa668267223acc409d22417266421d4f61226d2f0636e4e14') return json({ erro: 'não encontrado' }, 404);
-        const fid = 'fmuqhhnccwcuw0w';
-        const f = await env.DB.prepare('SELECT usuario_id, resumo, length(talhoes) AS len, atualizado_em FROM fazendas WHERE id = ?').bind(fid).first();
-        let rs = null; try { rs = JSON.parse(f.resumo || 'null'); } catch (e) { rs = null; }
-        const { areasDaFazenda } = await import('./resumokml.js');
-        const ad = await areasDaFazenda(env, fid, f.usuario_id);
-        const pl = await env.DB.prepare("SELECT talhao, data_plantio, lanc, atualizado_em FROM plantio WHERE fazenda_id = ? AND atualizado_em >= '2026-12-01' ORDER BY atualizado_em").bind(fid).all();
-        return json({ len: f.len, resumo_len: rs && rs.len, resumo_v: rs && rs.v, resumo_th154: rs && rs.areas && rs.areas['TH-154'], portal_th154: ad && ad.areas && ad.areas['TH-154'], n_areas: ad && Object.keys(ad.areas || {}).length, fazenda_upd: f.atualizado_em, mexidos: pl.results || [] });
-      }
       if (rota === '/api/status/renomeio') { const c = await env.DB.prepare("SELECT valor FROM config WHERE chave = 'renomeio:pindaituba-127'").first().catch(() => null); return json(c ? JSON.parse(c.valor) : { feito: false }); }
       // diagnóstico só de tamanhos (sem nomes nem conteúdo): ajuda a achar dado grande que estoura o processamento
       if (rota === '/api/status/tamanhos') {
