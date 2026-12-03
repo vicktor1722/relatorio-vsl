@@ -13,7 +13,7 @@ function areaAnel(anel) {
   }
   return Math.abs(t * R * R / 2);
 }
-function areaHa(polys) {
+export function areaHa(polys) {
   let m2 = 0;
   polys.forEach((aneis) => aneis.forEach((a, i) => { m2 += (i === 0 ? 1 : -1) * areaAnel(a); }));
   return +(m2 / 10000).toFixed(2);

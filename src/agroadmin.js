@@ -168,6 +168,25 @@ export const AGRO_CSS = `
 .mp-card .mp-acoes small{color:#6B7B72;font-size:12px;line-height:1.35}
 .mp-card .mp-cancel{border:0;background:none;color:#6B7B72;font-size:14px;cursor:pointer;padding:4px 0;white-space:nowrap}
 .mp-card .ag-ren-err{display:block;font-size:13.5px;margin-top:6px}
+.mp-sat{height:380px;border-radius:14px;overflow:hidden;border:1px solid #cfd8d2;background:#1d2b22}
+.mp-sat .leaflet-tooltip.mp-nome,.mp-ov .leaflet-tooltip.mp-nome{background:rgba(255,255,255,.88);border:0;box-shadow:none;font-weight:800;font-size:11px;color:#14301F;padding:1px 5px;border-radius:5px}
+.mp-sat .leaflet-tooltip.mp-nome:before,.mp-ov .leaflet-tooltip.mp-nome:before{display:none}
+.mp-sat.longe .leaflet-tooltip.mp-nome,.mp-ov .longe .leaflet-tooltip.mp-nome{display:none}
+.mp-novo{margin:10px 0 4px}
+.mp-ov{position:fixed;inset:0;z-index:3000;background:#000}
+.mp-ov .mp-ov-mapa{position:absolute;inset:0}
+.mp-ov .leaflet-top{top:calc(84px + env(safe-area-inset-top))}
+.mp-ov-barra{position:absolute;left:10px;right:10px;top:calc(10px + env(safe-area-inset-top));z-index:1000;background:rgba(20,48,31,.93);color:#fff;border-radius:14px;padding:10px 12px;font-size:13px;display:flex;justify-content:space-between;align-items:flex-end;gap:10px}
+.mp-ov-barra small{opacity:.8;font-size:12px}.mp-ov-barra .ha{text-align:right;white-space:nowrap}.mp-ov-barra .ha b{font-size:21px}
+.mp-ov-base{position:absolute;left:0;right:0;bottom:0;z-index:1000;background:#fff;padding:12px 14px calc(16px + env(safe-area-inset-bottom));box-shadow:0 -4px 16px rgba(0,0,0,.15);border-radius:18px 18px 0 0}
+.mp-ov-base small{display:block;color:#5B6B61;font-size:12.5px;margin-bottom:8px;text-align:center;line-height:1.35}
+.mp-ov-base .mp-l2{display:flex;gap:8px}.mp-ov-base .btn{flex:1;margin:0;width:auto;padding:12px 10px}
+.mp-ov-base .btn.ok{display:block;width:100%;margin-top:8px}
+.mp-ov-base .btn.verm{background:#fff;color:#C0392B;border:1.5px solid #E5B4AE}
+.mp-ov-base .btn.secundario{background:#fff;color:#17703D;border:1.5px solid #17703D}.mp-ov-base .btn:disabled{opacity:.45}
+.mp-ov-base h3{margin:0 0 2px;font-size:17px}.mp-ov-base p{margin:0 0 10px;color:#5B6B61;font-size:13px}
+.mp-ov-base input{width:100%;font-size:17px;padding:11px 12px;border:2px solid var(--verde,#1B7A43);border-radius:10px;margin:4px 0 8px}
+.mp-pt{background:#17703D;border:3px solid #fff;border-radius:50%;box-shadow:0 1px 4px rgba(0,0,0,.5)}
 .mp-lista .lista-item{cursor:pointer}.mp-lista .lista-item.on{background:#E8F4EC;border-color:#9FD0B1}
 .mp-lista .mp-ed{margin-left:auto;align-self:center;border:1px solid #cfe3d6;background:#E8F4EC;border-radius:8px;padding:5px 10px;font-size:14px;cursor:pointer}
 .ag-chip{padding:7px 12px;border-radius:16px;background:#fff;border:1px solid var(--linha);font-size:13px}
@@ -1421,6 +1440,7 @@ ${EXPORTA_CHUVA_JS}
     baixar().then(function (ok) { if (ok && !M.ind) pintarMapas(); });
   }
   function pintarMapas() {
+    guardarVista();
     var f = fazDe(M.faz), tl = talhoesDe(f), ha = tl.reduce(function (s, t) { return s + (t.ha || 0); }, 0);
     if (M.sel && !tl.some(function (t) { return t.nome === M.sel; })) M.sel = '';
     var t0 = M.sel ? tl.filter(function (t) { return t.nome === M.sel; })[0] : null;
@@ -1439,14 +1459,160 @@ ${EXPORTA_CHUVA_JS}
     }).join('');
     pintar(tM, 'Mapas dos talhões', tl.length ? tl.length + (tl.length === 1 ? ' talhão' : ' talhões') + (ha ? ' · ' + fmt(ha) + ' ha' : '') : 'sem talhões', '',
       campoProd(M) + '<div class="campo"><label>Fazenda</label><select data-c="faz">' + opcoesFaz(M.faz, M.prod) + '</select></div>' +
-      (tl.length ? '<div class="ag-dica">👆 Toque num talhão do mapa (ou da lista) para ver; para trocar o nome, toque em ✏️ Editar.</div><div class="ag-mapa">' + mapaSVG(f, M.sel ? [M.sel] : [], 'mtal') + '</div>' + card +
+      (tl.length ? '<div class="ag-dica">👆 Toque num talhão do mapa (ou da lista) para ver; para trocar o nome, toque em ✏️ Editar.</div>' + (window.L ? '<div class="mp-sat" id="mpSat"></div>' : '<div class="ag-mapa">' + mapaSVG(f, M.sel ? [M.sel] : [], 'mtal') + '</div>') +
+        (M.ed ? '' : '<button class="btn mp-novo" data-a="mnovo">＋ Novo talhão</button>') + card +
         '<div class="mp-lista">' + lista + '</div>' : '<div class="aviso">Esta fazenda ainda não tem talhões. Importe o KML em Produtores e fazendas.</div>'));
     if (!fazendas().length) $('.conteudo', tM).innerHTML = '<div class="aviso">Nenhuma fazenda com talhões. Importe o KML em Produtores e fazendas.</div>';
+    montarSat(f);
     var inp = tM.querySelector('#mpNome');
     if (inp) {
       inp.oninput = function () { M.v = inp.value; M.erro = ''; };
       inp.onkeydown = function (ev) { if (ev.key === 'Enter') { ev.preventDefault(); mapaRenomear(); } if (ev.key === 'Escape') { M.ed = false; pintarMapas(); } };
     }
+  }
+  /* satélite de fundo (Leaflet + Esri World Imagery); a vista (centro e zoom) fica guardada por fazenda */
+  var SAT = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
+  var VISTAS = {};
+  function guardarVista() {
+    if (M.lmap) { try { var c = M.lmap.getCenter(); VISTAS[M.lfaz] = { c: [c.lat, c.lng], z: M.lmap.getZoom() }; M.lmap.remove(); } catch (e) {} M.lmap = null; }
+  }
+  function camadaTalhoes(mapa, f, opc) {
+    opc = opc || {};
+    var grupo = L.featureGroup().addTo(mapa);
+    ((f && f.talhoes && f.talhoes.features) || []).forEach(function (ft) {
+      if (!ft || !ft.geometry) return;
+      var nome = String((ft.properties && ft.properties.nome) || ''), on = !opc.fraco && nome && nome === M.sel;
+      var lay = L.geoJSON(ft, { style: { color: on ? '#FFD60A' : '#fff', weight: on ? 3 : 1.6, fillColor: on ? '#FFD60A' : '#2ECC71', fillOpacity: opc.fraco ? 0.08 : (on ? 0.35 : 0.16) }, interactive: !opc.fraco });
+      lay.eachLayer(function (l) {
+        if (nome) l.bindTooltip(nome, { permanent: true, direction: 'center', className: 'mp-nome' });
+        if (!opc.fraco) l.on('click', function () { cliqueMapas('mtal', nome); });
+        grupo.addLayer(l);
+      });
+    });
+    return grupo;
+  }
+  function nomesConformeZoom(mapa, el) { var f = function () { el.classList.toggle('longe', mapa.getZoom() < 13); }; mapa.on('zoomend', f); f(); }
+  function montarSat(f) {
+    var el = tM.querySelector('#mpSat'); if (!el || !window.L) return;
+    var mapa = L.map(el, { zoomControl: true, attributionControl: false, tap: true });
+    L.tileLayer(SAT, { maxZoom: 19 }).addTo(mapa);
+    var g = camadaTalhoes(mapa, f);
+    var v = VISTAS[M.faz];
+    if (v) mapa.setView(v.c, v.z); else { try { mapa.fitBounds(g.getBounds(), { padding: [12, 12] }); } catch (e) { mapa.setView([-15.6, -56.1], 5); } }
+    nomesConformeZoom(mapa, el);
+    M.lmap = mapa; M.lfaz = M.faz;
+  }
+
+  /* ---------------- talhão novo: desenhar no mapa (toque nos cantos em cima do satélite) ---------------- */
+  var NV = null;
+  function areaPts(pts) {
+    if (pts.length < 3) return 0;
+    var la = pts[0][1] * Math.PI / 180, t = 0;
+    for (var i = 0; i < pts.length; i++) { var p = pts[i], q = pts[(i + 1) % pts.length]; t += (p[0] * Math.cos(la) * 111320) * (q[1] * 110540) - (q[0] * Math.cos(la) * 111320) * (p[1] * 110540); }
+    return Math.abs(t) / 2 / 10000;
+  }
+  function sugestaoNome(f) {
+    var nomes = talhoesDe(f).map(function (t) { return t.nome; }), best = null;
+    nomes.forEach(function (n) {
+      var m = /^(.*?)([0-9]+)[A-Za-z]?$/.exec(n); if (!m) return;
+      var k = Number(m[2]); if (!best || k > best.k) best = { pre: m[1], k: k, w: m[2].length };
+    });
+    var cand = best ? best.pre + String(best.k + 1).padStart(best.w, '0') : 'Talhão ' + (nomes.length + 1), i = best ? best.k + 1 : nomes.length + 1;
+    var tem = function (x) { return nomes.some(function (n) { return n.toLowerCase() === x.toLowerCase(); }); };
+    while (tem(cand)) { i++; cand = best ? best.pre + String(i).padStart(best.w, '0') : 'Talhão ' + i; }
+    return cand;
+  }
+  function abrirNovo() {
+    var f = fazDe(M.faz); if (!f) return;
+    var ov = document.createElement('div'); ov.className = 'mp-ov';
+    ov.innerHTML = '<div class="mp-ov-mapa"></div><div class="mp-ov-barra"></div><div class="mp-ov-base"></div>';
+    document.body.appendChild(ov);
+    document.documentElement.style.overflow = 'hidden';
+    var el = ov.querySelector('.mp-ov-mapa');
+    var mapa = L.map(el, { zoomControl: true, attributionControl: false, tap: true });
+    L.tileLayer(SAT, { maxZoom: 19 }).addTo(mapa);
+    var g = camadaTalhoes(mapa, f, { fraco: true });
+    if (M.lmap) mapa.setView(M.lmap.getCenter(), Math.max(M.lmap.getZoom(), 14)); else { try { mapa.fitBounds(g.getBounds()); } catch (e) { mapa.setView([-15.6, -56.1], 5); } }
+    nomesConformeZoom(mapa, el);
+    NV = { ov: ov, mapa: mapa, pts: [], marc: [], f: f,
+      linha: L.polyline([], { color: '#FFD60A', weight: 3, dashArray: '6 6' }).addTo(mapa),
+      area: L.polygon([], { stroke: false, fillColor: '#FFD60A', fillOpacity: 0.22, interactive: false }).addTo(mapa) };
+    mapa.on('click', function (e) { if (NV && !NV.salvando && !NV.nomeando) { addPonto([e.latlng.lng, e.latlng.lat]); } });
+    pintarNovo();
+  }
+  function redesenhar() {
+    if (!NV) return;
+    var ll = NV.pts.map(function (p) { return [p[1], p[0]]; });
+    NV.linha.setLatLngs(ll.length > 2 ? ll.concat([ll[0]]) : ll);
+    NV.area.setLatLngs(ll.length > 2 ? ll : []);
+  }
+  function addPonto(p) {
+    NV.pts.push(p);
+    var mk = L.marker([p[1], p[0]], { draggable: true, icon: L.divIcon({ className: 'mp-pt', iconSize: [20, 20] }) }).addTo(NV.mapa);
+    mk.on('drag', function () { var i = NV.marc.indexOf(mk), q = mk.getLatLng(); if (i >= 0) { NV.pts[i] = [q.lng, q.lat]; redesenhar(); pintarBarra(); } });
+    NV.marc.push(mk);
+    redesenhar(); pintarNovo();
+  }
+  function pintarBarra() {
+    if (!NV) return;
+    var b = NV.ov.querySelector('.mp-ov-barra'), ha = areaPts(NV.pts);
+    var esq = '✏️ Desenhando · ' + NV.pts.length + (NV.pts.length === 1 ? ' ponto' : ' pontos');
+    b.innerHTML = '<div>' + esq + '</div><div class="ha"><small>Área</small><br><b>' + fmt(ha) + ' ha</b></div>';
+  }
+  function pintarNovo() {
+    if (!NV) return;
+    pintarBarra();
+    var base = NV.ov.querySelector('.mp-ov-base'), n = NV.pts.length;
+    if (NV.nomeando) {
+      base.innerHTML = '<h3>Salvar talhão novo</h3><p>Área do contorno: <b style="color:#14301F">' + fmt(areaPts(NV.pts)) + ' ha</b></p>' +
+        '<label style="font-size:13px;color:#6B7B72">Nome do talhão</label><input id="mpNovoNome" maxlength="80" value="' + esc(NV.nome) + '">' +
+        (NV.erro ? '<small style="color:#C0392B;text-align:left">⚠ ' + esc(NV.erro) + '</small>' : '') +
+        '<div class="mp-l2"><button class="btn secundario" data-n="ajustar"' + (NV.salvando ? ' disabled' : '') + '>Voltar e ajustar</button><button class="btn" data-n="salvar"' + (NV.salvando ? ' disabled' : '') + '>' + (NV.salvando ? 'Salvando…' : 'Salvar') + '</button></div>' +
+        '<small style="margin:8px 0 0">Entra no mapa da fazenda: plantio, recomendações, relatórios e app de campo.</small>';
+      var inp = base.querySelector('#mpNovoNome');
+      inp.oninput = function () { NV.nome = inp.value; };
+      inp.onkeydown = function (ev) { if (ev.key === 'Enter') { ev.preventDefault(); salvarNovo(); } };
+      if (!NV.salvando) { inp.focus(); try { inp.select(); } catch (e) {} }
+    } else {
+      base.innerHTML = '<small>Toque no mapa para marcar cada canto. Arraste um ponto para ajustar.</small>' +
+        '<div class="mp-l2"><button class="btn secundario" data-n="desfazer"' + (n ? '' : ' disabled') + '>↶ Desfazer</button><button class="btn verm" data-n="cancelar">Cancelar</button></div>' +
+        '<button class="btn ok" data-n="concluir"' + (n >= 3 ? '' : ' disabled') + '>✔ Concluir contorno</button>';
+    }
+    base.onclick = function (ev) { var b = ev.target.closest('[data-n]'); if (b && !b.disabled) acaoNovo(b.dataset.n); };
+  }
+  function acaoNovo(a) {
+    if (!NV) return;
+    if (a === 'desfazer') { NV.pts.pop(); var mk = NV.marc.pop(); if (mk) NV.mapa.removeLayer(mk); redesenhar(); pintarNovo(); return; }
+    if (a === 'cancelar') { if (NV.pts.length >= 2 && !confirm('Descartar este contorno?')) return; fecharNovo(); return; }
+    if (a === 'concluir') { if (NV.pts.length < 3) return; NV.nomeando = true; NV.nome = NV.nome || sugestaoNome(NV.f); NV.erro = ''; pintarNovo(); return; }
+    if (a === 'ajustar') { NV.nomeando = false; NV.erro = ''; pintarNovo(); return; }
+    if (a === 'salvar') { salvarNovo(); return; }
+  }
+  async function salvarNovo() {
+    if (!NV || NV.salvando) return;
+    var nome = String(NV.nome || '').trim().replace(/ +/g, ' ');
+    if (!nome) { NV.erro = 'Informe o nome do talhão'; pintarNovo(); return; }
+    if (talhoesDe(NV.f).some(function (t) { return t.nome.toLowerCase() === nome.toLowerCase(); })) { NV.erro = 'Já existe um talhão "' + nome + '" nesta fazenda: escolha outro nome'; pintarNovo(); return; }
+    NV.salvando = true; NV.erro = ''; pintarNovo();
+    var r;
+    try { r = await api('/api/agro/talhao/novo', { fazenda_id: M.faz, nome: nome, pontos: NV.pts, modo: 'mapa' }); }
+    catch (e) { if (NV) { NV.salvando = false; NV.erro = e.message || 'Não foi possível salvar'; pintarNovo(); } return; }
+    var f = fazDe(M.faz);
+    if (f && r && r.talhao) { if (!f.talhoes || !f.talhoes.features) f.talhoes = { type: 'FeatureCollection', features: [] }; f.talhoes.features.push(r.talhao); }
+    var b = NV.ov && NV.mapa ? NV.area.getBounds() : null;
+    fecharNovo();
+    M.sel = nome; M.ed = false;
+    if (b && b.isValid && b.isValid()) VISTAS[M.faz] = { c: [b.getCenter().lat, b.getCenter().lng], z: 15 };
+    if (M.lmap) { try { M.lmap.remove(); } catch (e) {} M.lmap = null; }
+    gravar(); pintarMapas();
+    toast('✔ Talhão ' + nome + ' salvo (' + fmt(r && r.talhao ? r.talhao.properties.area_ha : 0) + ' ha)');
+    baixar().then(function (ok) { if (ok && !M.ind && !NV) pintarMapas(); });
+  }
+  function fecharNovo() {
+    if (!NV) return;
+    try { NV.mapa.remove(); } catch (e) {}
+    NV.ov.remove(); document.documentElement.style.overflow = '';
+    NV = null;
   }
   function cliqueMapas(a, v) {
     // tocar no talhão só seleciona (mostra o nome); editar só pelo botão ✏️, para não trocar sem querer
@@ -1466,6 +1632,7 @@ ${EXPORTA_CHUVA_JS}
       return;
     }
     if (a === 'mcancel') { M.sel = ''; M.ed = false; M.erro = ''; pintarMapas(); return; }
+    if (a === 'mnovo') { abrirNovo(); return; }
     if (a === 'msalvar') { mapaRenomear(); return; }
   }
   function mudancaMapas(sel) {
