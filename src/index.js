@@ -6,6 +6,7 @@ import { conferirCodigoAdmin, conferirSenha, criarToken, hashSenha, novoId, usua
 import { ADMIN_MANIFEST, ADMIN_SW } from './adminsw.js';
 import { avisosDeAtraso, ehPainelAvisos } from './avisos.js';
 import { listaRenomeios, renomearTalhoesPindaituba } from './renomeio.js';
+import { renomearTalhoesRS, statusRenomeioRS } from './renomeiors.js';
 import { apagarObservacaoAntiga, calibrarPontes1311 } from './limpeza.js';
 import { apagarComentario, apagarLeitor, comentar, compartilhou, contaTitular, contarNaoLidas, donosDe, criarComum, criarLeitor, editarComum, excluirComum, curtir, definirAdm, leitorDe, lerCorrecao, listarEquipe, listarLeitores, marcarLidas, notificacoes, salvarCorrecao, timeline, trocarSenhaLeitor } from './equipe.js';
 import { alertaAltaSoja, statusAlta } from './altasoja.js';
@@ -268,6 +269,7 @@ export default {
     if (!avisoTentado) { avisoTentado = true; ctx.waitUntil(avisarNovidade(env, 'aviso:novidade_clima', NOVIDADE_CLIMA).catch((e) => console.log('aviso novidade:', e.message))); }
     if (!cargaTentada) { cargaTentada = true; ctx.waitUntil(garantirAgro(env).then(() => cargaEstoqueSantaPaula(env)).then(() => trocarGlifosatoSantaPaula(env)).then(() => voltarLastingSantaPaula(env)).then(() => trocarZappSantaPaula(env)).then(() => tiposSantaPaula(env)).then(() => cargaComprasGerais(env)).catch((e) => console.log('carga do estoque:', e.message)));
       ctx.waitUntil(garantirAgro(env).then(() => renomearTalhoesPindaituba(env)).catch((e) => console.log('renomeio de talhões:', e.message)));
+      ctx.waitUntil(garantirAgro(env).then(() => renomearTalhoesRS(env)).catch((e) => console.log('renomeio RS:', e.message)));
       ctx.waitUntil(apagarObservacaoAntiga(env).catch((e) => console.log('limpeza da observação:', e.message)));
       ctx.waitUntil(calibrarPontes1311(env).catch((e) => console.log('calibração Pontes e Lacerda:', e.message))); }
 
@@ -352,24 +354,7 @@ export default {
       if (rota === '/api/status/calib') { const { results: cs } = await env.DB.prepare("SELECT chave, valor FROM config WHERE chave IN ('calib:pontes-1311','calib:comodoro-1311')").all().catch(() => ({ results: [] })); const o = {}; (cs || []).forEach((c) => { o[c.chave] = JSON.parse(c.valor); }); return json(Object.keys(o).length ? o : { pendente: true }); }
       if (rota === '/api/status/limpeza') { const c = await env.DB.prepare("SELECT valor FROM config WHERE chave = 'limpeza:protocolos-1211'").first().catch(() => null); return json(c ? JSON.parse(c.valor) : { pendente: true }); }
       // consulta temporária (protegida por chave), só leitura: plantio da La Gloria (conferir a % plantada)
-      // TEMPORÁRIA (remover depois): mapa da São Francisco do Guaporé para conferir os nomes dos talhões
-      if (rota === '/api/status/rsmapa') {
-        const kk = url.searchParams.get('k') || '';
-        const hh = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(kk)))].map((b) => b.toString(16).padStart(2, '0')).join('');
-        if (hh !== 'ea2bd674ef545cd1e8800dadbb7f4f466b6a25663698a034256ce410c8572f70') return json({ erro: 'não encontrado' }, 404);
-        const { results: fz } = await env.DB.prepare("SELECT f.id, f.nome, f.usuario_id, u.nome AS dono, u.email AS dono_email, f.talhoes FROM fazendas f LEFT JOIN usuarios u ON u.id = f.usuario_id WHERE upper(f.nome) LIKE '%GUAPOR%'").all();
-        const out = [];
-        for (const f of fz || []) {
-          let gj = null; try { gj = JSON.parse(f.talhoes || 'null'); } catch (e) { gj = null; }
-          const pl = await env.DB.prepare('SELECT talhao, safra, cultura, variedade, data_plantio, partes, lanc FROM plantio WHERE fazenda_id = ?').bind(f.id).all().catch(() => ({ results: [] }));
-          const co = await env.DB.prepare('SELECT talhao, COUNT(*) n FROM colheita WHERE fazenda_id = ? GROUP BY talhao').bind(f.id).all().catch(() => ({ results: [] }));
-          const it = await env.DB.prepare('SELECT talhao, COUNT(*) n FROM itens WHERE relatorio_id IN (SELECT id FROM relatorios WHERE fazenda_id = ?) GROUP BY talhao').bind(f.id).all().catch(() => ({ results: [] }));
-          const rc = await env.DB.prepare('SELECT id, operacao, safra, dados FROM recomendacoes WHERE fazenda_id = ?').bind(f.id).all().catch(() => ({ results: [] }));
-          const ch = await env.DB.prepare('SELECT talhao, COUNT(*) n FROM chuva_talhao WHERE fazenda_id = ? GROUP BY talhao').bind(f.id).all().catch(() => ({ results: [] }));
-          out.push({ id: f.id, nome: f.nome, dono: f.dono, dono_email: f.dono_email, talhoes: gj, plantio: pl.results || [], colheita: co.results || [], itens: it.results || [], chuva: ch.results || [], recs: (rc.results || []).map((r) => ({ id: r.id, op: r.operacao, safra: r.safra, dados: r.dados })) });
-        }
-        return json(out);
-      }
+      if (rota === '/api/status/renomeio-rs') return json(await statusRenomeioRS(env));
       if (rota === '/api/status/renomeio') { const c = await env.DB.prepare("SELECT valor FROM config WHERE chave = 'renomeio:pindaituba-127'").first().catch(() => null); return json(c ? JSON.parse(c.valor) : { feito: false }); }
       // diagnóstico só de tamanhos (sem nomes nem conteúdo): ajuda a achar dado grande que estoura o processamento
       if (rota === '/api/status/tamanhos') {
