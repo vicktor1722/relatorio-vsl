@@ -1209,7 +1209,7 @@ ${AGRO_CSS}
     { id: 'visao', nome: 'Visão geral', abas: ['dash'] },
     { id: 'timeline', nome: 'Timeline', abas: ['timeline'] },
     { id: 'campo', nome: 'Campo', abas: ['rels', 'agenda'] },
-    { id: 'lavoura', nome: 'Lavoura', abas: ['plantio', 'recs', 'custo', 'acessos'] },
+    { id: 'lavoura', nome: 'Lavoura', abas: ['plantio', 'recs', 'colheita', 'custo', 'acessos'] },
     { id: 'mapas', nome: 'Mapas', abas: ['mapas'] },
     { id: 'gestao', nome: 'Gestão', abas: ['contas', 'modulos', 'equipe'] }
   ];

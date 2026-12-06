@@ -19,6 +19,7 @@ import { areasDaFazenda, comResumo, resumosDe } from './resumokml.js';
 import { novoTalhao, renomearTalhao } from './renomeio.js';
 import { CATALOGO, FONTES_CULT, GMR_FAIXA, REGRA_PADRAO, nomeOficial, regraValida } from './cultivares.js';
 import { mercadoGeral } from './mercado.js';
+import { apagarCarga, fecharTalhao, garantirRom, lancarCarga, listarRomaneios } from './romaneio.js';
 
 let pronta = null;
 
@@ -635,7 +636,7 @@ export async function rotasAgro(env, req, me, rota, url) {
 
   const precisaPlantio = rota.startsWith('/api/agro/plantio');
   const precisaRec = rota.startsWith('/api/agro/rec') || rota.startsWith('/api/agro/produto') || rota.startsWith('/api/agro/estoque');
-  if ((rota.startsWith('/api/agro/colheita') || rota.startsWith('/api/agro/ciclos') || rota === '/api/agro/cultivares') && !mod.plantio) return json({ erro: 'módulo de plantio não liberado para esta conta' }, 403);
+  if ((rota.startsWith('/api/agro/colheita') || rota.startsWith('/api/agro/romaneio') || rota.startsWith('/api/agro/ciclos') || rota === '/api/agro/cultivares') && !mod.plantio) return json({ erro: 'módulo de plantio não liberado para esta conta' }, 403);
   if (precisaPlantio && !mod.plantio) return json({ erro: 'módulo de plantio não liberado para esta conta' }, 403);
   if (precisaRec && !mod.recomendacoes) return json({ erro: 'módulo de recomendações não liberado para esta conta' }, 403);
 
@@ -757,7 +758,35 @@ export async function rotasAgro(env, req, me, rota, url) {
         .bind(me.id, r.gmr, r.dias, r.ponto));
     }
     if (cmds.length) await env.DB.batch(cmds);
+    // valor digitado à mão: deixa de ser o do romaneio (cargas novas não mudam mais este talhão)
+    const man = (Array.isArray(b.talhoes) ? b.talhoes.slice(0, 400) : []).filter((t) => txt(t.talhao, 80) && Math.max(0, num(t.sc_ha)) > 0);
+    if (man.length) {
+      try {
+        await garantirRom(env);
+        await env.DB.batch(man.map((t) => env.DB.prepare("UPDATE colheita SET fonte = '' WHERE fazenda_id = ? AND safra = ? AND talhao = ? AND usuario_id = ?").bind(fid, safra, txt(t.talhao, 80), dono)));
+      } catch (e) { /* coluna ainda não existe: nada a marcar */ }
+    }
     return json({ ok: true, salvos: cmds.length });
+  }
+
+  /* ----- romaneio: cargas da colheita por talhão (o mesmo que o gerente lança no app da fazenda) ----- */
+  if (rota.startsWith('/api/agro/romaneio')) {
+    const b = req.method === 'POST' ? await req.json().catch(() => ({})) : {};
+    const fid = txt(req.method === 'POST' ? b.fazenda_id : url.searchParams.get('fazenda_id'), 80);
+    const fr = fid ? await fazendaDoUsuario(env, me.id, fid) : null;
+    if (!fr) return json({ erro: 'fazenda não encontrada' }, 404);
+    const safra = safraPadrao(txt(req.method === 'POST' ? b.safra : url.searchParams.get('safra'), 40)) || safraAtual();
+    if (rota === '/api/agro/romaneio' && req.method === 'GET') return json(Object.assign({ ok: true, safra }, await listarRomaneios(env, fr.usuario_id, fid, safra)));
+    if (req.method !== 'POST') return json({ erro: 'rota não encontrada' }, 404);
+    const f = await areasDaFazenda(env, fid, fr.usuario_id);
+    if (!f) return json({ erro: 'fazenda não encontrada' }, 404);
+    const o = { dono: fr.usuario_id, fid, areas: f.areas, safra, por: (me.nome || 'Consultor') + ' (painel)', porId: me.id };
+    let r;
+    if (rota === '/api/agro/romaneio') r = await lancarCarga(env, o, b);
+    else if (rota === '/api/agro/romaneio/apagar') r = await apagarCarga(env, o, b.id);
+    else if (rota === '/api/agro/romaneio/fechar') r = await fecharTalhao(env, o, b.talhao, b.fechar !== false);
+    else return json({ erro: 'rota não encontrada' }, 404);
+    return json(r, r.erro ? 400 : 200);
   }
 
   /* ----- catálogo de cultivares de soja (empresa → materiais com GMR) ----- */

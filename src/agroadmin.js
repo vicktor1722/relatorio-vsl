@@ -12,6 +12,7 @@ export const AGRO_ABAS =
   '<button data-aba="plantio" id="abaPlantio" style="display:none">Plantio</button>' +
   '<button data-aba="mapas" id="abaMapas" style="display:none">🗺️ Mapas</button>' +
   '<button data-aba="recs" id="abaRecs" style="display:none">Recomendações</button>' +
+  '<button data-aba="colheita" id="abaColheita" style="display:none">🌾 Colheita</button>' +
   '<button data-aba="agenda" id="abaAgenda" style="display:none">📅 Calendário</button>' +
   '<button data-aba="custo" id="abaCusto" style="display:none">Custo × produção</button>' +
   '<button data-aba="acessos" id="abaAcessos" style="display:none">Acessos fazenda</button>' +
@@ -22,6 +23,7 @@ export const AGRO_PAINEIS = `
     <section class="painel" id="pMapas"><div id="agMapas" class="ag-tela"></div></section>
     <section class="painel" id="pRecs"><div id="agRecs" class="ag-tela"></div></section>
     <section class="painel" id="pAgenda"><div id="agAgenda"><div class="aviso">Carregando…</div></div><script src="/planopdf.js" defer></script></section>
+    <section class="painel" id="pColheita"><div id="agColheita"><div class="aviso">Carregando…</div></div></section>
     <section class="painel" id="pCusto"><div id="agCusto"><div class="aviso">Carregando…</div></div></section>
     <section class="painel" id="pAcessos"><div id="agAcessos"><div class="aviso">Carregando…</div></div></section>
     <section class="painel" id="pModulos">
@@ -142,6 +144,20 @@ export const AGRO_CSS = `
 .cp-faz td{text-align:right;padding:6px;border-bottom:1px solid #EEF1EF;white-space:nowrap}
 .cp-faz th:first-child,.cp-faz td:first-child{text-align:left}
 .cp-faz tr.tot td{font-weight:700;border-top:2px solid var(--linha);border-bottom:0}
+/* aba Colheita: cargas (romaneio) por talhão */
+.cl-tab tr.cl-lin{cursor:pointer}.cl-tab tr.cl-lin:hover td,.cl-tab tr.cl-lin.on td{background:#F3F8F5}
+.cl-ok{background:#E3F2E8;color:#146034;border-radius:8px;padding:2px 8px;font-size:12px;font-weight:700}
+.cl-and{background:#FFF3DC;color:#8A5A00;border-radius:8px;padding:2px 8px;font-size:12px;font-weight:700}
+.cl-mais{border:1px solid #CFE3D6;background:#F1F8F3;border-radius:8px;padding:4px 8px;font-size:13px;cursor:pointer}
+.cl-tab tr.cl-det td{background:#FAFCFB;text-align:left;white-space:normal;padding:8px 10px 10px}
+.cl-cg{display:flex;align-items:center;gap:10px;border-bottom:1px dashed #E1E8E3;padding:6px 0}.cl-cg>div{flex:1;min-width:0}
+.cl-cg small{display:block;color:var(--fraco);font-size:12px}.cl-del{border:0;background:none;color:#C0392B;text-decoration:underline;font-size:12.5px;cursor:pointer}
+.cl-acoes{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:10px}.cl-acoes .btn{width:auto;margin:0;padding:8px 14px}
+.cl-man{display:flex;gap:6px;align-items:center;font-size:12.5px;color:var(--fraco)}.cl-man input{width:80px;padding:7px 8px;border:1px solid var(--linha);border-radius:8px;font-size:14px}
+.cl-calc{background:#F3F7F4;border-radius:10px;padding:4px 12px;margin:2px 0 8px;font-size:14px}.cl-calc:empty{display:none}
+.cl-calc>div{display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px dashed #DCE5DF}.cl-calc>div:last-child{border-bottom:0}
+.cl-calc>div.tot b{color:var(--verde-escuro);font-size:15.5px}
+.cl-calc .cl-alerta{display:block;background:#FFF3DC;color:#7A5200;border-radius:8px;padding:8px 10px;margin:6px 0;font-size:13px}
 .cp-pos{color:#1B7A43}.cp-neg{color:#C62828}.cp-sem{color:var(--fraco)}
 .cp-barra{height:8px;border-radius:4px;background:#E3E8E5;overflow:hidden;min-width:70px}
 .cp-barra i{display:block;height:100%;background:#D9A21B}
@@ -999,6 +1015,7 @@ ${EXPORTA_CHUVA_JS}
     if (b) b.style.display = ST.mod.recomendacoes ? '' : 'none';
     var c = document.getElementById('abaCusto'); if (c) c.style.display = (ST.mod.plantio || ST.mod.recomendacoes) ? '' : 'none';
     var mp = document.getElementById('abaMapas'); if (mp) mp.style.display = (ST.mod.plantio || ST.mod.recomendacoes) ? '' : 'none';
+    var cl = document.getElementById('abaColheita'); if (cl) cl.style.display = ST.mod.plantio ? '' : 'none';
     var ag = document.getElementById('abaAgenda'); if (ag) ag.style.display = '';   // calendário para todas as contas
     var ab = document.getElementById('abaAcessos'); if (ab) ab.style.display = (ST.mod.plantio || ST.mod.recomendacoes) ? '' : 'none';
   }
@@ -2714,7 +2731,7 @@ ${EXPORTA_CHUVA_JS}
         return '<div><label>Preço da saca · ' + esc(CP_CULT[c] || c) + '</label><input data-preco="' + esc(c) + '" inputmode="decimal" placeholder="R$" value="' + (pr[c] ? String(pr[c]).replace('.', ',') : '') + '"></div>';
       }).join('') + '</div>' +
       '<p class="nota" style="margin:-4px 0 12px">Gasto = produtos das recomendações já aplicadas (dose × área) × preço médio das entradas do estoque de cada fazenda. ' +
-      'Produção = média de sacas/ha lançada na colheita (app → Mapa → Plantio → Lançar colheita). Com o preço da saca, aparece o custo em sacas e o resultado.</p>';
+      'Produção = sacas/ha de cada talhão na aba 🌾 Colheita (cargas do romaneio ou a média digitada; o gerente também lança no app da fazenda). Com o preço da saca, aparece o custo em sacas e o resultado.</p>';
     if (!D.fazendas.length) h += '<div class="aviso">Nada para comparar nesta safra ainda: marque recomendações como aplicadas, lance entradas no estoque e a colheita dos talhões.</div>';
     D.fazendas.forEach(function (f) {
       var tot = { ha: 0, custo: 0, sc: 0, haCol: 0, rec: 0, haRec: 0 };
@@ -2751,6 +2768,165 @@ ${EXPORTA_CHUVA_JS}
     box.querySelectorAll('[data-preco]').forEach(function (inp) {
       inp.onchange = function () { var o = cpPrecos(); var v = cpNum(inp.value); if (v) o[inp.dataset.preco] = v; else delete o[inp.dataset.preco]; try { localStorage.setItem('vsl-preco-saca', JSON.stringify(o)); } catch (e) {} pintarCusto(); };
     });
+  }
+
+  /* ---------------- 🌾 Colheita: cargas do dia (romaneio) por talhão, o mesmo que o gerente lança no app da fazenda ---------------- */
+  var CL = { prod: '', faz: '', safra: '', dados: null, chave: '', aberto: '', erro: '' };
+  function clPadrao(b, u, i) { var kg = b || 0; if (u > 14) kg = kg * (100 - u) / 86; if (i > 1) kg = kg * (1 - (i - 1) / 100); return Math.max(0, kg); }
+  function clKg(v) { return fmt(Math.round(v), 0) + ' kg'; }
+  async function agroColheita() {
+    var box = document.getElementById('agColheita'); if (!box) return;
+    if (!CL.faz || !fazDe(CL.faz)) { CL.faz = fazPadrao(); CL.prod = produtorDe(fazDe(CL.faz)); }
+    if (!CL.safra) CL.safra = safraPadrao();
+    if (!CL.faz) { box.innerHTML = '<div class="aviso">Nenhuma fazenda com talhões. Importe o KML em Produtores e fazendas.</div>'; return; }
+    var k = CL.faz + '|' + CL.safra;
+    if (CL.chave !== k) { CL.dados = null; CL.aberto = ''; pintarColheita(); }
+    try { var r = await api('/api/agro/romaneio?fazenda_id=' + encodeURIComponent(CL.faz) + '&safra=' + encodeURIComponent(CL.safra || '')); CL.dados = r; CL.erro = ''; if (!CL.safra) CL.safra = r.safra || ''; CL.chave = CL.faz + '|' + CL.safra; }
+    catch (e) { CL.erro = e.message; CL.chave = k; }
+    pintarColheita();
+  }
+  function clTalhoes() {
+    var f = fazDe(CL.faz), D = CL.dados || { romaneios: [], colheita: [] }, col = {}, T = {}, out = [];
+    (D.colheita || []).forEach(function (c) { if (Number(c.sc_ha) > 0) col[c.talhao] = c; });
+    talhoesDe(f).forEach(function (t) { T[t.nome] = { nome: t.nome, ha: t.ha || 0, cargas: [], bruto: 0, liq: 0, um: 0, col: col[t.nome] || null }; out.push(T[t.nome]); });
+    (D.romaneios || []).forEach(function (c) { var t = T[c.talhao]; if (!t) return; t.cargas.push(c); t.bruto += c.bruto; t.liq += c.liquido; t.um += c.umidade * c.bruto; });
+    return out.sort(function (a, b) { return String(a.nome).localeCompare(String(b.nome), 'pt-BR', { numeric: true }); });
+  }
+  function pintarColheita() {
+    var box = document.getElementById('agColheita'); if (!box) return;
+    var L = clTalhoes(), haTot = 0, haCol = 0, scCol = 0, liq = 0, bruto = 0, extra = 0, nCol = 0, nCg = 0, umP = 0;
+    L.forEach(function (t) {
+      haTot += t.ha; liq += t.liq; bruto += t.bruto; umP += t.um; nCg += t.cargas.length;
+      if (t.col) { nCol++; haCol += t.ha; scCol += Number(t.col.sc_ha) * t.ha; if (!t.cargas.length) extra += Number(t.col.sc_ha) * t.ha; }
+    });
+    var h = '<div class="ag-hd"><div class="info"><h1>Colheita dos talhões</h1><p>' + (L.length ? nCol + ' de ' + L.length + ' talhões colhidos' : '') + '</p></div></div>' +
+      '<div class="cp-topo"><div><label>Produtor</label><select id="clProd">' + opcoesProd(CL.prod) + '</select></div>' +
+      '<div><label>Fazenda</label><select id="clFaz">' + opcoesFaz(CL.faz, CL.prod) + '</select></div>' +
+      '<div><label>Safra</label><select id="clSafra">' + opcoesSafra(CL.safra) + '</select></div></div>';
+    if (CL.erro) h += '<div class="aviso">Não foi possível carregar: ' + esc(CL.erro) + '</div>';
+    else if (!CL.dados) h += '<div class="aviso">Carregando…</div>';
+    else {
+      h += '<div class="cp-faz"><div class="cp-kpis"><div><b>' + (haCol ? fmt(scCol / haCol, 1) + ' sc/ha' : '—') + '</b><span>média líquida (talhões colhidos)</span></div>' +
+        '<div><b>' + fmt(liq / 60 + extra, 0) + ' sc</b><span>líquido</span></div>' +
+        '<div><b>' + clKg(bruto) + '</b><span>bruto</span></div>' +
+        '<div><b>' + (bruto ? fmt((1 - liq / bruto) * 100, 1) + '%' : '—') + '</b><span>desconto médio</span></div>' +
+        '<div><b>' + (haTot ? fmt(haCol / haTot * 100, 0) + '%' : '—') + '</b><span>da área colhida (' + fmt(haCol, 1) + ' de ' + fmt(haTot, 1) + ' ha)</span></div></div>' +
+        '<table class="cl-tab"><tr><th>Talhão</th><th>Área</th><th style="text-align:left">Situação</th><th>Cargas</th><th>Bruto (kg)</th><th>Umid. méd.</th><th>Desconto</th><th>Líquido (sc)</th><th>sc/ha</th><th></th></tr>' +
+        L.map(function (t) {
+          var sit = t.col ? '<span class="cl-ok">colhido ' + curta(t.col.data) + '</span>' : t.cargas.length ? '<span class="cl-and">colhendo</span>' : '<span class="cp-sem">—</span>';
+          var lin = '<tr class="cl-lin' + (CL.aberto === t.nome ? ' on' : '') + '" data-cl="abrir" data-v="' + esc(t.nome) + '"><td><b>' + esc(t.nome) + '</b></td><td>' + fmt(t.ha, 1) + '</td><td style="text-align:left">' + sit + '</td>' +
+            '<td>' + (t.cargas.length || '—') + '</td><td>' + (t.bruto ? fmt(t.bruto, 0) : '—') + '</td><td>' + (t.bruto ? fmt(t.um / t.bruto, 1) + '%' : '—') + '</td>' +
+            '<td>' + (t.bruto ? fmt((1 - t.liq / t.bruto) * 100, 1) + '%' : '—') + '</td><td>' + (t.liq ? fmt(t.liq / 60, 0) : t.col ? fmt(t.col.sc_ha * t.ha, 0) : '—') + '</td>' +
+            '<td><b>' + (t.col ? fmt(t.col.sc_ha, 1) : '—') + '</b></td><td><button class="cl-mais" data-cl="carga" data-v="' + esc(t.nome) + '" title="Lançar carga">🚛＋</button></td></tr>';
+          if (CL.aberto !== t.nome) return lin;
+          var cg = t.cargas.slice().reverse().map(function (c) {
+            var d = c.bruto ? (1 - c.liquido / c.bruto) * 100 : 0;
+            return '<div class="cl-cg"><div><b>' + curta(c.data) + (c.placa ? ' · ' + esc(c.placa) : '') + (c.destino ? ' · ' + esc(c.destino) : '') + (c.numero ? ' · nº ' + esc(c.numero) : '') + '</b>' +
+              '<small>' + clKg(c.bruto) + ' → ' + clKg(c.liquido) + ' · ' + fmt(c.liquido / 60, 1) + ' sc · ' + (c.modo === 'armazem' ? 'desc. armazém ' : 'regra padrão ') + fmt(d, 1) + '% · umid. ' + fmt(c.umidade, 1) + '%' +
+              (c.impureza ? ' · imp. ' + fmt(c.impureza, 1) + '%' : '') + (c.por ? ' · ' + esc(c.por) : '') + '</small></div><button class="cl-del" data-cl="apagar" data-v="' + esc(c.id) + '">apagar</button></div>';
+          }).join('');
+          return lin + '<tr class="cl-det"><td colspan="10">' + (cg || '<div class="cp-sem" style="padding:4px 0">Nenhuma carga lançada neste talhão.</div>') +
+            '<div class="cl-acoes">' + (t.col ? (t.col.fonte === 'romaneio' ? '<button class="btn secundario" data-cl="reabrir" data-v="' + esc(t.nome) + '">Reabrir talhão</button>' : '')
+              : t.cargas.length ? '<button class="btn" data-cl="fechar" data-v="' + esc(t.nome) + '">✔ Terminar a colheita do talhão</button>' : '') +
+            '<span class="cl-man">ou só a média: <input id="clMan" inputmode="decimal" placeholder="sc/ha" value="' + (t.col && t.col.fonte !== 'romaneio' ? String(t.col.sc_ha).replace('.', ',') : '') + '"><button class="btn secundario" data-cl="manual" data-v="' + esc(t.nome) + '">Salvar sc/ha</button></span></div></td></tr>';
+        }).join('') +
+        '<tr class="tot"><td>Total</td><td>' + fmt(haTot, 1) + '</td><td></td><td>' + (nCg || '—') + '</td><td>' + (bruto ? fmt(bruto, 0) : '—') + '</td><td>' + (bruto ? fmt(umP / bruto, 1) + '%' : '—') + '</td>' +
+        '<td>' + (bruto ? fmt((1 - liq / bruto) * 100, 1) + '%' : '—') + '</td><td>' + (liq || extra ? fmt(liq / 60 + extra, 0) : '—') + '</td><td>' + (haCol ? fmt(scCol / haCol, 1) : '—') + '</td><td></td></tr></table></div>' +
+        '<p class="nota">🚛＋ lança uma carga (o mesmo formulário do gerente no app da fazenda). Toque no talhão para ver as cargas, apagar, terminar a colheita ou digitar só a média de sc/ha. ' +
+        'Ao terminar, a soma do líquido vira a produtividade do talhão no Custo × produção e no relatório.</p>';
+    }
+    box.innerHTML = h;
+    var sp = document.getElementById('clProd'); if (sp) sp.onchange = function () { trocaProd(CL, sp.value); agroColheita(); };
+    var sf = document.getElementById('clFaz'); if (sf) sf.onchange = function () { CL.faz = sf.value; ST.ult.faz = CL.faz; agroColheita(); };
+    var ss = document.getElementById('clSafra'); if (ss) ss.onchange = function () { CL.safra = ss.value; agroColheita(); };
+    box.onclick = function (ev) {
+      var n = ev.target.closest('[data-cl]'); if (!n || n.tagName === 'INPUT') return;
+      var a = n.dataset.cl, v = n.dataset.v;
+      if (a === 'abrir') { if (ev.target.closest('.cl-det')) return; CL.aberto = CL.aberto === v ? '' : v; pintarColheita(); return; }
+      ev.stopPropagation();
+      if (a === 'carga') modalCarga(v);
+      else if (a === 'apagar') { if (confirm('Apagar esta carga?')) clEnviar('/apagar', { id: v }, 'Carga apagada'); }
+      else if (a === 'fechar') { if (confirm('Terminar a colheita do ' + v + '? A soma das cargas vira a produtividade (sc/ha).')) clEnviar('/fechar', { talhao: v, fechar: true }, function (r) { return '✔ ' + v + ' · ' + fmt(r && r.sc_ha, 1) + ' sc/ha'; }); }
+      else if (a === 'reabrir') clEnviar('/fechar', { talhao: v, fechar: false }, 'Talhão reaberto');
+      else if (a === 'manual') {
+        var sc = numBR((document.getElementById('clMan') || {}).value);
+        api('/api/agro/colheita', { fazenda_id: CL.faz, safra: CL.safra, talhoes: [{ talhao: v, sc_ha: sc, data: hoje() }] })
+          .then(function () { toast(sc ? '✔ ' + v + ' · ' + fmt(sc, 1) + ' sc/ha' : 'Colheita do ' + v + ' tirada'); agroColheita(); }, function (e) { toast(e.message); });
+      }
+    };
+  }
+  async function clEnviar(rota, corpo, msg) {
+    var r = null;
+    try { r = await api('/api/agro/romaneio' + rota, Object.assign({ fazenda_id: CL.faz, safra: CL.safra }, corpo)); }
+    catch (e) { toast(e.message); return null; }
+    if (msg) toast(typeof msg === 'function' ? msg(r) : msg);
+    await agroColheita();
+    return r;
+  }
+  function modalCarga(talIni) {
+    var f = fazDe(CL.faz), D = CL.dados || {}, dest = D.destinos || [], ult = (D.romaneios || []).slice(-1)[0];
+    var st = { modo: 'padrao', reg: novoId('r') };
+    var ov = document.createElement('div'); ov.className = 'ag-ov';
+    ov.innerHTML = '<div class="ag-mod"><h3>🚛 Lançar carga</h3><div class="ag-dica" style="margin-top:-4px">' + esc(f ? f.nome : '') + ' · Safra ' + esc(CL.safra) + '</div>' +
+      '<div class="linha2"><div class="campo"><label>Data</label><input type="date" id="cgData" value="' + hoje() + '"></div>' +
+      '<div class="campo"><label>Talhão</label><select id="cgTal">' + talhoesDe(f).map(function (t) { return '<option' + (t.nome === talIni ? ' selected' : '') + '>' + esc(t.nome) + '</option>'; }).join('') + '</select></div></div>' +
+      '<div class="ag-g3" style="margin-top:0"><div class="campo"><label>Placa</label><input id="cgPlaca" placeholder="QBX-4C21"></div>' +
+      '<div class="campo"><label>Nº romaneio</label><input id="cgNum" inputmode="numeric"></div>' +
+      '<div class="campo"><label>Destino</label><input id="cgDest" list="cgDestL" value="' + esc((ult && ult.destino) || '') + '"></div></div>' +
+      '<datalist id="cgDestL">' + dest.map(function (x) { return '<option value="' + esc(x) + '">'; }).join('') + '</datalist>' +
+      '<div class="campo"><label>Peso bruto (kg)</label><input id="cgBruto" inputmode="decimal" placeholder="ex.: 38540"></div>' +
+      '<div class="linha2"><div class="campo"><label>Umidade (%)</label><input id="cgUmid" inputmode="decimal" placeholder="ex.: 16,8"></div>' +
+      '<div class="campo"><label>Impureza (%)</label><input id="cgImp" inputmode="decimal" placeholder="ex.: 1,6"></div></div>' +
+      '<div class="campo"><label>Desconto</label><div class="ag-moeda"><button type="button" data-cm="padrao" class="on">Regra padrão</button><button type="button" data-cm="armazem">Líquido do armazém</button></div></div>' +
+      '<div class="campo" id="cgLiqBox" hidden><label>Peso líquido do romaneio (kg)</label><input id="cgLiq" inputmode="decimal"></div>' +
+      '<div class="cl-calc" id="cgCalc"></div>' +
+      '<button class="btn" data-m="ok">✔ Salvar carga</button><button class="btn secundario" data-m="outra">Salvar e lançar outra</button><button class="btn secundario" data-m="no">Cancelar</button></div>';
+    document.body.appendChild(ov);
+    var q = function (s) { return $(s, ov); };
+    function vals() { return { b: numBR(q('#cgBruto').value), u: numBR(q('#cgUmid').value), i: numBR(q('#cgImp').value), l: numBR(q('#cgLiq').value) }; }
+    function calc() {
+      var x = vals(), el = q('#cgCalc');
+      if (!(x.b > 0)) { el.innerHTML = ''; return; }
+      var seco = x.u > 14 ? x.b * (100 - x.u) / 86 : x.b, pad = clPadrao(x.b, x.u, x.i);
+      var lin = function (a, b, c) { return '<div class="' + (c || '') + '"><span>' + a + '</span><b>' + b + '</b></div>'; };
+      var h = lin('Peso bruto', clKg(x.b));
+      if (st.modo === 'padrao') {
+        if (x.u > 14) h += lin('Umidade ' + fmt(x.u, 1) + '% (padrão 14%)', '− ' + clKg(x.b - seco));
+        if (x.i > 1) h += lin('Impureza ' + fmt(x.i, 1) + '% (padrão 1%)', '− ' + clKg(seco - pad));
+        h += lin('Líquido', clKg(pad) + ' · ' + fmt(pad / 60, 1) + ' sc', 'tot') + lin('Desconto total', clKg(x.b - pad) + ' (' + fmt((1 - pad / x.b) * 100, 1) + '%)');
+      } else if (x.l > 0) {
+        h += lin('Desconto do armazém', '− ' + clKg(x.b - x.l) + ' (' + fmt((1 - x.l / x.b) * 100, 1) + '%)') + lin('Líquido', clKg(x.l) + ' · ' + fmt(x.l / 60, 1) + ' sc', 'tot') + lin('Pela regra padrão seria', clKg(pad));
+        if (x.l > x.b) h += '<div class="cl-alerta">O líquido não pode ser maior que o peso bruto.</div>';
+        else if (pad - x.l >= 1) h += '<div class="cl-alerta">⚠️ O armazém descontou ' + clKg(pad - x.l) + ' (' + fmt((pad - x.l) / 60, 1) + ' sc) a mais que a regra padrão nesta carga.</div>';
+      }
+      el.innerHTML = h;
+    }
+    ['#cgBruto', '#cgUmid', '#cgImp', '#cgLiq'].forEach(function (s) { q(s).addEventListener('input', calc); });
+    ov.querySelectorAll('[data-cm]').forEach(function (b) { b.onclick = function () {
+      st.modo = b.dataset.cm; ov.querySelectorAll('[data-cm]').forEach(function (o) { o.classList.toggle('on', o === b); });
+      q('#cgLiqBox').hidden = st.modo !== 'armazem'; calc();
+    }; });
+    async function salvar(outra) {
+      var x = vals(), t = q('#cgTal').value;
+      if (!(x.b >= 100)) { q('#cgBruto').focus(); toast('Informe o peso bruto em kg'); return; }
+      if (st.modo === 'armazem' && !(x.l > 0 && x.l <= x.b)) { q('#cgLiq').focus(); toast('Informe o líquido do romaneio (até o peso bruto)'); return; }
+      ov.querySelectorAll('.btn').forEach(function (b) { b.disabled = true; });
+      var r = await clEnviar('', { talhao: t, data: q('#cgData').value, placa: q('#cgPlaca').value, numero: q('#cgNum').value, destino: q('#cgDest').value,
+        bruto: x.b, umidade: x.u, impureza: x.i, modo: st.modo, liquido: st.modo === 'armazem' ? x.l : '', reg_id: st.reg },
+        function (r) { return '✔ Carga lançada: ' + t + ' · ' + fmt((r && r.liquido) / 60, 1) + ' sc'; });
+      ov.querySelectorAll('.btn').forEach(function (b) { b.disabled = false; });
+      if (!r) return;
+      if (!outra) { ov.remove(); return; }
+      st.reg = novoId('r');
+      ['#cgPlaca', '#cgNum', '#cgBruto', '#cgUmid', '#cgImp', '#cgLiq'].forEach(function (s) { q(s).value = ''; });
+      calc(); q('#cgBruto').focus();
+    }
+    ov.onclick = function (ev) {
+      var m = ev.target.dataset && ev.target.dataset.m;
+      if (m === 'no' || ev.target === ov) ov.remove();
+      else if (m === 'ok') salvar(false);
+      else if (m === 'outra') salvar(true);
+    };
   }
 
   /* ---------------- acessos da fazenda e do operador (amvs.ia.br/portal) ---------------- */
@@ -3236,6 +3412,7 @@ ${EXPORTA_CHUVA_JS}
       var am = document.getElementById('abaModulos'); if (am) am.addEventListener('click', function () { marcaNvA('modulos'); });
       if (ar) ar.addEventListener('click', function () { marcaNvA('recs'); abrirRecs(); });
       var ac = document.getElementById('abaCusto'); if (ac) ac.addEventListener('click', function () { agroCusto(); });
+      var acl = document.getElementById('abaColheita'); if (acl) acl.addEventListener('click', function () { agroColheita(); });
       tA = document.getElementById('agAgenda');
       if (tA) ligarTela(tA, agClique, agMuda);
       var ag = document.getElementById('abaAgenda'); if (ag) ag.addEventListener('click', function () { abrirAgenda(); });
