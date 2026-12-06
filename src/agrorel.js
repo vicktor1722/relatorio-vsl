@@ -8,6 +8,7 @@
    ============================================================ */
 
 import { dividirTalhao, haAplicada, partesDe, plantioPorDia } from './plantiodia.js';
+import { medidaPx, posicionarRotulos, textosRotulos } from './rotulos.js';
 
 const esc = (s) => String(s == null ? '' : s)
   .replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -274,40 +275,13 @@ function mapaVariedade(mapa, plantio, hoje) {
       });
       sv += '<path class="mv" data-info="' + esc(info) + '" d="' + d + '" fill="#000" fill-opacity="0"/>';
     } else sv += '<path class="mv" data-info="' + esc(info) + '" d="' + d + '" fill="' + cor(p.variedade) + '"/>';
-    // centro do talhão pela área (o centro por vértices desloca o rótulo para o lado mais recortado)
-    let ar = 0, gx = 0, gy = 0, sx = 0, sy = 0, n = 0;
-    each(f, (rings) => {
-      const r = rings[0];
-      for (let i = 0; i < r.length; i++) {
-        const q = r[i], w = r[(i + 1) % r.length];
-        const cr = q[0] * w[1] - w[0] * q[1];
-        ar += cr; gx += (q[0] + w[0]) * cr; gy += (q[1] + w[1]) * cr;
-        sx += q[0]; sy += q[1]; n++;
-      }
-    });
-    const ok = Math.abs(ar) > 1e-14;
+    // nome do talhão dentro dele, com a letra do tamanho que cabe (ver rotulos.js)
     const vr = pts.length > 1 ? codVar(pts.slice().sort((a, b) => b.ha - a.ha)[0].variedade) + ' +' + (pts.length - 1) : p.variedade ? codVar(p.variedade) : '';
-    rot.push({ nome, vr, x: px(ok ? gx / (3 * ar) : sx / n), y: py(ok ? gy / (3 * ar) : sy / n),
-      w: Math.max(nome.length * 16, vr.length * 12.5) + 8, h: vr ? 56 : 30 });
+    const md = medidaPx(f.geometry, px, py);
+    if (md && nome) rot.push(Object.assign(md, { l1: nome, l2: vr }));
   });
-  // separa rótulos que se sobrepõem (talhões vizinhos com nome/variedade encostando)
-  for (let it = 0; it < 60; it++) {
-    let mexeu = false;
-    for (let i = 0; i < rot.length; i++) for (let j = i + 1; j < rot.length; j++) {
-      const A = rot[i], B = rot[j];
-      const ox = (A.w + B.w) / 2 - Math.abs(A.x - B.x), oy = (A.h + B.h) / 2 - Math.abs(A.y - B.y);
-      if (ox <= 0 || oy <= 0) continue;
-      mexeu = true;
-      if (oy <= ox) { const d = (oy / 2 + 1) * (A.y <= B.y ? 1 : -1); A.y -= d; B.y += d; }
-      else { const d = (ox / 2 + 1) * (A.x <= B.x ? 1 : -1); A.x -= d; B.x += d; }
-    }
-    if (!mexeu) break;
-  }
-  rot.forEach((L) => {
-    const y0 = L.y - L.h / 2, x = L.x.toFixed(1);
-    sv += '<text x="' + x + '" y="' + (y0 + 24).toFixed(1) + '" text-anchor="middle" class="m1">' + esc(L.nome) + '</text>';
-    if (L.vr) sv += '<text x="' + x + '" y="' + (y0 + 50).toFixed(1) + '" text-anchor="middle" class="m2">' + esc(L.vr) + '</text>';
-  });
+  // talhão sem nome no desenho (pequeno demais ou encostado em outro): o toque mostra o nome e a variedade
+  sv += textosRotulos(posicionarRotulos(rot, { W, H, max1: 26, min1: 13, r2: 0.8, min2: 11 }), { classe1: 'm1', classe2: 'm2', esc });
   sv += '</svg>';
 
   const areas = areasDoMapa(mapa);
@@ -498,8 +472,7 @@ export const AGRO_REL_CSS = `
 .mv-det>summary h2.talhao small::after{content:" ▾"}.mv-det[open]>summary h2.talhao small::after{content:" ▴"}
 .mapa-cli{border-radius:12px;overflow:hidden;border:1px solid var(--linha)}.mapa-cli svg{display:block;width:100%;height:auto}
 .mapa-cli .mv{stroke:#fff;stroke-width:3;stroke-linejoin:round;cursor:pointer}.mapa-cli .mv.on{stroke:#10331F;stroke-width:5}
-.mapa-cli text{pointer-events:none;fill:#0b0b0b;paint-order:stroke;stroke:#fff;stroke-width:5px;stroke-linejoin:round;font-family:sans-serif}
-.mapa-cli .m1{font-size:26px;font-weight:700}.mapa-cli .m2{font-size:21px;font-weight:600}
+.mapa-cli text{pointer-events:none;fill:#0b0b0b;paint-order:stroke;stroke:#fff;stroke-linejoin:round;font-family:sans-serif}
 .map-cap{font-size:12.5px;color:var(--texto);background:#F4F7F5;border-radius:8px;padding:6px 9px;margin:6px 0;min-height:30px}
 .leg-var{display:flex;flex-direction:column;gap:5px;margin-bottom:4px}
 .lv-g{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;font-size:12.5px}.lv-c{width:62px;color:var(--fraco);font-size:11.5px}
