@@ -2188,6 +2188,7 @@ ${EXPORTA_CHUVA_JS}
     svg.setAttribute('viewBox', z.x.toFixed(1) + ' ' + z.y.toFixed(1) + ' ' + vw.toFixed(1) + ' ' + vh.toFixed(1));
     svg.style.setProperty('--zk', z.k.toFixed(2));
     svg.style.touchAction = z.k > 1 ? 'none' : 'pan-y';
+    zRotulos(svg);
   }
   // posição de um ponto da tela dentro da área visível do mapa (0 a 1) e escala em px por unidade
   function zPonto(svg, cx, cy) {
@@ -2266,18 +2267,47 @@ ${EXPORTA_CHUVA_JS}
     document.addEventListener('mouseup', function () { if (mouse && mouse.mov) zSupr = Date.now(); mouse = null; });
   }
 
-  // ponto para escrever o nome do talhão: um só por talhão, mesmo em várias partes (no centro da maior parte).
-  function rotulosParte(g) {
-    var polys = !g ? [] : g.type === 'Polygon' ? [g.coordinates] : (g.coordinates || []), l = [];
+  // maior parte do talhão no desenho: centro pela área, largura e altura da caixa e área (em unidades do mapa)
+  function medidaParte(g, px, py) {
+    var polys = !g ? [] : g.type === 'Polygon' ? [g.coordinates] : (g.coordinates || []), m = null;
     polys.forEach(function (rings) {
-      var r = rings && rings[0]; if (!r || !r.length) return;
-      var a = 0, cx = 0, cy = 0;
-      for (var i = 0, j = r.length - 1; i < r.length; j = i++) { var f = r[j][0] * r[i][1] - r[i][0] * r[j][1]; a += f; cx += (r[j][0] + r[i][0]) * f; cy += (r[j][1] + r[i][1]) * f; }
-      if (Math.abs(a) < 1e-14) { cx = 0; cy = 0; r.forEach(function (p) { cx += p[0]; cy += p[1]; }); l.push({ x: cx / r.length, y: cy / r.length, a: 0 }); }
-      else l.push({ x: cx / (3 * a), y: cy / (3 * a), a: Math.abs(a / 2) });
+      var r = rings && rings[0]; if (!r || r.length < 3) return;
+      var q = r.map(function (p) { return [px(p[0]), py(p[1])]; }), a = 0, cx = 0, cy = 0, x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+      for (var i = 0, j = q.length - 1; i < q.length; j = i++) {
+        var f = q[j][0] * q[i][1] - q[i][0] * q[j][1]; a += f; cx += (q[j][0] + q[i][0]) * f; cy += (q[j][1] + q[i][1]) * f;
+        x0 = Math.min(x0, q[i][0]); x1 = Math.max(x1, q[i][0]); y0 = Math.min(y0, q[i][1]); y1 = Math.max(y1, q[i][1]);
+      }
+      var ar = Math.abs(a / 2), x = Math.abs(a) < 1e-9 ? (x0 + x1) / 2 : cx / (3 * a), y = Math.abs(a) < 1e-9 ? (y0 + y1) / 2 : cy / (3 * a);
+      if (!m || ar > m.a) m = { x: x, y: y, bw: x1 - x0, bh: y1 - y0, a: ar };
     });
-    var max = l.reduce(function (m, p) { return Math.max(m, p.a); }, 0);
-    return l.filter(function (p) { return p.a === max; }).slice(0, 1);
+    return m;
+  }
+  // quais nomes aparecem neste zoom: só os que cabem no talhão e sem encostar em outro (ampliando, aparecem mais).
+  // Talhão marcado (✔) sempre tenta aparecer. Devolve o tamanho da letra de cada um (0 = escondido).
+  // s = pixels da tela por unidade do mapa: o nome só aparece se ficar legível (letra de 7 px ou mais na tela)
+  function rotZoom(L, k, vb, s) {
+    var f = 24 * (0.6 + 0.4 * k) / k, out = [], postos = [], ord = L.map(function (x, i) { return i; });
+    var minimo = Math.min(7 / (s || 0.7), f * 0.8);
+    ord.sort(function (a, b) { return (L[b].on ? 1 : 0) - (L[a].on ? 1 : 0) || L[b].a - L[a].a; });
+    ord.forEach(function (i) {
+      var R = L[i], n = Math.max(1, R.t.length), fs = Math.min(f, R.bw * 0.85 / (0.6 * n)), ok = fs >= minimo && fs * 1.05 <= R.bh;   // 85% da largura: folga entre vizinhos
+      if (!ok && R.on) { fs = f * 0.7; ok = true; }
+      if (!ok) { out[i] = 0; return; }
+      var w = 0.6 * fs * n, h = fs * 1.05;
+      if (R.x + w / 2 < vb.x || R.x - w / 2 > vb.x + vb.w || R.y + h / 2 < vb.y || R.y - h / 2 > vb.y + vb.h) { out[i] = fs; return; }   // fora da vista
+      for (var j = 0; j < postos.length; j++) { var P = postos[j]; if (Math.abs(P.x - R.x) * 2 < P.w + w && Math.abs(P.y - R.y) * 2 < P.h + h) { out[i] = 0; return; } }
+      postos.push({ x: R.x, y: R.y, w: w, h: h }); out[i] = fs;
+    });
+    return out;
+  }
+  function estiloRot(fs) { return fs ? 'font-size:' + fs.toFixed(1) + 'px;stroke-width:' + Math.max(0.6, fs * 0.17).toFixed(1) + 'px' : 'display:none'; }
+  // depois de ampliar, reduzir ou arrastar: refaz quais nomes cabem
+  function zRotulos(svg) {
+    var ts = svg.querySelectorAll('text[data-bw]'), vb = svg.viewBox.baseVal; if (!ts.length || !vb) return;
+    var L = [].map.call(ts, function (t) { return { x: Number(t.getAttribute('x')), y: Number(t.getAttribute('y')), bw: Number(t.getAttribute('data-bw')), bh: Number(t.getAttribute('data-bh')), a: Number(t.getAttribute('data-ar')), on: t.hasAttribute('data-on'), t: t.textContent }; });
+    var lg = svg.getBoundingClientRect().width;
+    var v = rotZoom(L, MZ.k, { x: vb.x, y: vb.y, w: vb.width, h: vb.height }, lg > 0 ? lg / vb.width : 0);
+    [].forEach.call(ts, function (t, i) { t.setAttribute('style', estiloRot(v[i])); });
   }
   function mapaSVG(f, sel, act, feitos) {
     var feats = (f && f.talhoes && f.talhoes.features) || [], minX = 180, minY = 90, maxX = -180, maxY = -90;
@@ -2289,6 +2319,7 @@ ${EXPORTA_CHUVA_JS}
     var px = function (l) { return (l - minX) / (maxX - minX) * Wd; }, py = function (l) { return H - (l - minY) / (maxY - minY) * H; };
     var z = zoomDe((f && f.id) || ''), zvw = Wd / z.k, zvh = H / z.k;
     z.x = Math.max(0, Math.min(Wd - zvw, z.x)); z.y = Math.max(0, Math.min(H - zvh, z.y));
+    var rl = [];
     var s = '<div class="ag-zw"><svg viewBox="' + z.x.toFixed(1) + ' ' + z.y.toFixed(1) + ' ' + zvw.toFixed(1) + ' ' + zvh.toFixed(1) + '" data-h="' + H + '" style="--zk:' + z.k.toFixed(2) + (z.k > 1 ? ';touch-action:none' : '') + '"><rect width="' + Wd + '" height="' + H + '" fill="#F1F4F2"/>', txt = '';
     feats.forEach(function (ft) {
       var nome = (ft.properties && ft.properties.nome) || '', on = sel.indexOf(nome) >= 0, d = '', cx = 0, cy = 0, n = 0;
@@ -2296,9 +2327,14 @@ ${EXPORTA_CHUVA_JS}
         d += rings.map(function (rg, ri) { if (ri === 0) rg.forEach(function (q) { cx += px(q[0]); cy += py(q[1]); n++; }); return 'M' + rg.map(function (q) { return px(q[0]).toFixed(1) + ',' + py(q[1]).toFixed(1); }).join('L') + 'Z'; }).join(' ');
       });
       s += '<path class="ag-poly' + (on ? ' on' : '') + (feitos && feitos.indexOf(nome) >= 0 ? ' feito' : '') + '" data-a="' + (act || 'wtog') + '" data-v="' + esc(nome) + '" d="' + d + '"/>';
-      rotulosParte(ft.geometry).forEach(function (pt) {   // o nome em cada parte do talhão
-        txt += '<text x="' + px(pt.x).toFixed(0) + '" y="' + py(pt.y).toFixed(0) + '" text-anchor="middle">' + (on ? '✔ ' : '') + esc(nome) + '</text>';
-      });
+      var md = nome ? medidaParte(ft.geometry, px, py) : null;   // nome no centro da maior parte do talhão
+      if (md) rl.push({ x: md.x, y: md.y, bw: md.bw, bh: md.bh, a: md.a, on: on, t: (on ? '✔ ' : '') + nome });
+    });
+    // largura do mapa na tela ainda não existe (o desenho vai entrar agora): estima pela janela
+    var vis = rotZoom(rl, z.k, { x: z.x, y: z.y, w: zvw, h: zvh }, Math.max(280, Math.min(window.innerWidth - 40, 900)) / zvw);
+    rl.forEach(function (L, i) {
+      txt += '<text x="' + L.x.toFixed(1) + '" y="' + L.y.toFixed(1) + '" text-anchor="middle" dominant-baseline="central" data-bw="' + L.bw.toFixed(1) + '" data-bh="' + L.bh.toFixed(1) + '" data-ar="' + L.a.toFixed(0) + '"' +
+        (L.on ? ' data-on="1"' : '') + ' style="' + estiloRot(vis[i]) + '">' + esc(L.t) + '</text>';
     });
     return s + txt + '</svg><div class="ag-zb"><button type="button" data-z="in" title="Ampliar">+</button><button type="button" data-z="out" title="Reduzir">−</button><button type="button" data-z="reset" title="Mapa inteiro">⤢</button></div></div>';
   }
