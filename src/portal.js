@@ -25,6 +25,7 @@ import { chavePublica, enviarParaConta, garantirPush } from './push.js';
 import { salvar as salvarMidia } from './midia.js';
 import { apagarChuva, lancarChuva, listarChuva } from './chuvatalhao.js';
 import { avisarFazenda, contarAvisos, lerAvisos, listarAvisos } from './avisos.js';
+import { apagarCarga, fecharTalhao, lancarCarga, listarRomaneios } from './romaneio.js';
 
 const json = (o, status) => new Response(JSON.stringify(o), {
   status: status || 200,
@@ -395,7 +396,8 @@ async function dadosFazenda(env, acesso, fid, safraPedida, op) {
     estoque: estoqueDe(es.results || [], recs.concat(recsGrupo), areas, cat.results || []),
     estoque_grupo: grp.ids.length > 1 ? { id: grp.id, fazendas: nomesGrupo } : null,
     custo: custo ? { talhoes: custo.talhoes, sem_preco: custo.sem_preco } : null,
-    colheita: (co.results || []).filter(daSafra).map((c) => ({ talhao: c.talhao, sc_ha: c.sc_ha, data: c.data || '' })),
+    colheita: (co.results || []).filter(daSafra).map((c) => ({ talhao: c.talhao, sc_ha: c.sc_ha, data: c.data || '', fonte: c.fonte || '' })),
+    romaneio: op.leve || P ? null : await listarRomaneios(env, dono, fid, safra || safraAtual()).then((x) => ({ cargas: x.romaneios, destinos: x.destinos })).catch(() => null),
     mapaPartes: op.leve ? [] : partesDoMapa(mapa, plantio, areas),
     ciclos: op.leve ? [] : await ciclosDoPlantio(env, dono, plantio, ci.results || []),
     graf: await grafPlantio(env, dono, plantio, areas, (co.results || []).filter(daSafra), ci.results || [], P ? P.regra : null)
@@ -623,6 +625,29 @@ export async function rotasPortal(env, req, rota, url, ctx) {
     }
     if (rota === '/api/portal/pluvio/apagar' && req.method === 'POST') return json(Object.assign({ ok: true }, await apagarChuva(env, a.dono_id, fid, txt(b.lote, 60))));
     return json({ erro: 'rota não encontrada' }, 404);
+  }
+
+  // romaneio da colheita: o gerente lança cada carga (peso, umidade, impureza, placa, destino) e termina o talhão
+  if (rota.startsWith('/api/portal/romaneio') && req.method === 'POST') {
+    if (a.papel === 'operador') return json({ erro: 'a colheita é lançada pelo acesso da fazenda' }, 403);
+    const b = await req.json().catch(() => ({}));
+    const fid = txt(b.fazenda, 80);
+    if (!a.lista.includes(fid)) return json({ erro: 'fazenda não liberada para este acesso' }, 403);
+    const f = await areasDaFazenda(env, fid, a.dono_id);
+    if (!f) return json({ erro: 'fazenda não encontrada' }, 404);
+    await garantirAgro(env);
+    const o = { dono: a.dono_id, fid, areas: f.areas, safra: safraPadrao(txt(b.safra, 40)) || safraAtual(), por: (a.nome || a.login) + ' (fazenda)', porId: a.id };
+    let r;
+    if (rota === '/api/portal/romaneio') r = await lancarCarga(env, o, b);
+    else if (rota === '/api/portal/romaneio/apagar') r = await apagarCarga(env, o, b.id);
+    else if (rota === '/api/portal/romaneio/fechar') {
+      r = await fecharTalhao(env, o, b.talhao, b.fechar !== false);
+      if (r.fechado) {
+        await avisarFazenda(env, fid, a.dono_id, 'colheita', { title: '🌾 Talhão colhido · ' + txt(b.talhao, 80) + ' · ' + String(r.sc_ha).replace('.', ',') + ' sc/ha',
+          body: (f.nome || 'fazenda') + '\npor ' + (a.nome || a.login) }, a.id).catch(() => {});
+      }
+    } else return json({ erro: 'rota não encontrada' }, 404);
+    return json(r, r.erro ? 400 : 200);
   }
 
   if (rota === '/api/portal/plantio' && req.method === 'POST') {

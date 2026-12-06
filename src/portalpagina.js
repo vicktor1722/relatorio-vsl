@@ -148,6 +148,10 @@ th:first-child,td:first-child{text-align:left}tr:last-child td{border-bottom:0}
 .fotos{display:flex;gap:6px;flex-wrap:wrap;margin:4px 0 8px}.fotos img{width:64px;height:64px;object-fit:cover;border-radius:8px}
 .addfoto{border:1.5px dashed #9AA5A0;background:none;border-radius:10px;padding:10px;font-size:14px;width:100%;color:var(--texto)}
 .folha .btn{margin-top:8px}
+.rm-calc{background:#F3F7F4;border-radius:10px;padding:4px 12px;margin:4px 0 8px;font-size:14px}.rm-calc:empty{display:none}
+.rm-calc>div{display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px dashed #DCE5DF}.rm-calc>div:last-child{border-bottom:0}
+.rm-calc>div.tot b{color:var(--verde-escuro);font-size:15.5px}.rm-calc .alerta{display:block;margin:6px 0}
+.rm-det summary{font-size:13px;color:var(--verde);font-weight:600;cursor:pointer;padding:4px 0}
 .cal-h{display:flex;align-items:center;justify-content:space-between;margin:4px 0 8px}.cal-h b{font-size:15px}
 .cal-h button{border:1px solid var(--linha);background:#fff;border-radius:50%;width:34px;height:34px;font-size:16px}
 .cal{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
@@ -1094,7 +1098,7 @@ body.sem-rolar{overflow:hidden}
       var prox = pv.filter(function (x) { return !x.colhido && x.data >= hoje(); })[0], base = prox ? prox.data : hoje();
       CAL.y = Number(base.slice(0, 4)); CAL.m = Number(base.slice(5, 7)) - 1; CAL.sel = base;
     }
-    var h = abas() + '<h2 class="talhao">Calendário<small>aplicações e colheita prevista</small></h2>' + calendario(ev, true) +
+    var h = abas() + romaneioHtml() + '<h2 class="talhao">Calendário<small>aplicações e colheita prevista</small></h2>' + calendario(ev, true) +
       (D.graf && D.graf.prev && D.graf.prev.length ? grafHtml(GR.colh, 'c') : '');
 
     if (!pv.length) {
@@ -1145,6 +1149,154 @@ body.sem-rolar{overflow:hidden}
     $('#conteudo').innerHTML = h;
     DPG.ligar($('#conteudo'), GR.colh, pintar);
     ligarCal();
+    ligarRomaneio();
+  }
+
+  /* ---------- colheita: cargas do dia (romaneio) por talhão ---------- */
+  // regra padrão: umidade até 14% e impureza até 1% (o mesmo cálculo do servidor)
+  function rmPadrao(bruto, u, i) { var kg = bruto || 0; if (u > 14) kg = kg * (100 - u) / 86; if (i > 1) kg = kg * (1 - (i - 1) / 100); return Math.max(0, kg); }
+  function rmNum(s) { s = String(s == null ? '' : s).trim(); if (s.indexOf(',') >= 0) s = s.split('.').join('').replace(',', '.'); else if (/^[0-9]{1,3}([.][0-9]{3})+$/.test(s)) s = s.split('.').join(''); var x = Number(s); return isFinite(x) ? x : 0; }
+  function rmKg(v) { return n(Math.round(v)) + ' kg'; }
+  function rmTalhoes() {
+    var areas = areasMapa(), cg = (D.romaneio && D.romaneio.cargas) || [], col = {}, T = {};
+    (D.colheita || []).forEach(function (c) { if (Number(c.sc_ha) > 0) col[c.talhao] = c; });
+    function tl(k) { return T[k] || (T[k] = { nome: k, ha: areas[k] || 0, cargas: [], bruto: 0, liq: 0, um: 0 }); }
+    cg.forEach(function (c) { var t = tl(c.talhao); t.cargas.push(c); t.bruto += c.bruto; t.liq += c.liquido; t.um += c.umidade * c.bruto; });
+    Object.keys(col).forEach(tl);
+    return Object.keys(T).map(function (k) { var t = T[k]; t.col = col[k] || null; return t; }).sort(function (a, b) {
+      if (!a.col !== !b.col) return a.col ? 1 : -1;   // colhendo primeiro, depois os colhidos (mais recente em cima)
+      if (a.col) return a.col.data < b.col.data ? 1 : a.col.data > b.col.data ? -1 : porNome(a.nome, b.nome);
+      return porNome(a.nome, b.nome);
+    });
+  }
+  function romaneioHtml() {
+    if (D.todas || !D.romaneio) return D.todas ? '<div class="sem" style="margin:0 2px 10px">Para lançar a colheita (cargas do dia), escolha uma fazenda no topo.</div>' : '';
+    var L = rmTalhoes(), areas = areasMapa(), haTot = 0, haCol = 0, scCol = 0, liq = 0, bruto = 0, liqC = 0, extra = 0;
+    Object.keys(areas).forEach(function (k) { haTot += areas[k]; });
+    L.forEach(function (t) {
+      if (t.col) { haCol += t.ha; scCol += Number(t.col.sc_ha) * t.ha; if (!t.cargas.length) extra += Number(t.col.sc_ha) * t.ha; }
+      liq += t.liq; bruto += t.bruto;
+    });
+    var h = '<h2 class="talhao">🌾 Colheita<small>cargas do dia (romaneio) e talhões colhidos</small></h2>' +
+      '<button class="btn" id="btnCarga" style="margin-bottom:12px">🚛 Lançar carga do dia</button>';
+    if (!L.length) return h + '<div class="sem" style="margin:0 2px 14px">Lance cada caminhão que sair da lavoura: peso bruto, umidade e impureza. O líquido e as sacas por hectare saem sozinhos.</div>';
+    h += '<div class="kpis"><div><b>' + (haCol ? n(scCol / haCol, 1) + ' sc/ha' : '—') + '</b><span>média líquida (talhões colhidos)</span></div>' +
+      '<div><b>' + n(liq / 60 + extra) + ' sc</b><span>líquido colhido</span></div>' +
+      '<div><b>' + n(haCol, 1) + ' ha</b><span>colhidos de ' + n(haTot, 1) + ' ha</span></div>' +
+      '<div><b>' + (bruto ? n((1 - liq / bruto) * 100, 1) + '%' : '—') + '</b><span>desconto médio</span></div></div>';
+    h += L.map(function (t) {
+      var sc = t.liq / 60, um = t.bruto ? t.um / t.bruto : 0, desc = t.bruto ? (1 - t.liq / t.bruto) * 100 : 0, rom = t.col && t.col.fonte === 'romaneio';
+      var info = t.cargas.length ? t.cargas.length + (t.cargas.length > 1 ? ' cargas' : ' carga') + ' · ' + n(sc) + ' sc líquidas · ' +
+        (t.col ? n(t.col.sc_ha, 1) + ' sc/ha' : (t.ha ? n(sc / t.ha, 1) + ' sc/ha até agora' : '')) + ' · umid. média ' + n(um, 1) + '% · desc. ' + n(desc, 1) + '%'
+        : n(t.col.sc_ha, 1) + ' sc/ha · lançado pelo consultor';
+      var cargas = t.cargas.slice().reverse().map(function (c) {
+        var d = c.bruto ? (1 - c.liquido / c.bruto) * 100 : 0;
+        return '<div class="lanc"><div class="t"><b>' + dataBR(c.data) + (c.placa ? ' · ' + esc(c.placa) : '') + (c.destino ? ' · ' + esc(c.destino) : '') + (c.numero ? ' · nº ' + esc(c.numero) : '') + '</b>' +
+          '<small>' + rmKg(c.bruto) + ' → ' + rmKg(c.liquido) + ' · ' + n(c.liquido / 60, 1) + ' sc · ' + (c.modo === 'armazem' ? 'desc. armazém ' : 'regra padrão ') + n(d, 1) + '%' +
+          ' · umid. ' + n(c.umidade, 1) + '%' + (c.impureza ? ' · imp. ' + n(c.impureza, 1) + '%' : '') + '</small></div>' +
+          '<button data-rmdel="' + esc(c.id) + '">apagar</button></div>';
+      }).join('');
+      return '<div class="caixa rm-t"><div class="ap-h"><b>' + esc(t.nome) + ' · ' + n(t.ha, 1) + ' ha</b>' +
+        (t.col ? '<span class="selo ok">colhido ' + dataBR(t.col.data) + '</span>' : '<span class="selo">colhendo</span>') + '</div>' +
+        '<div class="ap-sub">' + info + '</div>' +
+        (t.col ? (cargas ? '<details class="rm-det"><summary>Ver as cargas</summary>' + cargas + '</details>' : '') : cargas) +
+        (!t.col ? '<button class="btn sec" data-rmfim="' + esc(t.nome) + '" style="margin-top:8px">✔ Terminei de colher este talhão</button>'
+          : rom ? '<button class="vermapa" data-rmabre="' + esc(t.nome) + '">Reabrir o talhão (ainda tem carga para lançar)</button>' : '') + '</div>';
+    }).join('');
+    return h;
+  }
+  async function rmEnviar(rota, corpo, msg) {
+    var r = null;
+    try { r = await api('/api/portal/romaneio' + rota, Object.assign({ fazenda: $('#selFaz').value, safra: D.safra }, corpo)); }
+    catch (e) { toast(e.rede ? 'Sem internet agora: tente salvar de novo com sinal' : e.message); return null; }
+    if (msg) toast(typeof msg === 'function' ? msg(r) : msg);
+    try { await carregar(D.safra); } catch (e) { /* salvou; a tela atualiza na próxima vez */ }
+    return r;
+  }
+  function ligarRomaneio() {
+    var b = document.getElementById('btnCarga'); if (b) b.onclick = function () { folhaCarga(''); };
+    document.querySelectorAll('[data-rmdel]').forEach(function (x) { x.onclick = function () {
+      if (!confirm('Apagar esta carga?')) return;
+      rmEnviar('/apagar', { id: x.dataset.rmdel }, 'Carga apagada');
+    }; });
+    document.querySelectorAll('[data-rmfim]').forEach(function (x) { x.onclick = function () {
+      var t = x.dataset.rmfim;
+      if (!confirm('Terminou de colher o ' + t + '? A soma das cargas vira a produtividade do talhão (sc/ha).')) return;
+      rmEnviar('/fechar', { talhao: t, fechar: true }, function (r) { return '✔ ' + t + ' colhido · ' + n(r && r.sc_ha, 1) + ' sc/ha'; });
+    }; });
+    document.querySelectorAll('[data-rmabre]').forEach(function (x) { x.onclick = function () {
+      rmEnviar('/fechar', { talhao: x.dataset.rmabre, fechar: false }, 'Talhão reaberto');
+    }; });
+  }
+  function folhaCarga(talIni) {
+    var areas = areasMapa(), nomes = Object.keys(areas).sort(porNome), L = rmTalhoes(), col = {}, ult = null;
+    L.forEach(function (t) { if (t.col) col[t.nome] = 1; });
+    ((D.romaneio && D.romaneio.cargas) || []).forEach(function (c) { ult = c; });   // a última lançada (vêm em ordem de data)
+    var dest = (D.romaneio && D.romaneio.destinos) || [];
+    var st = { modo: 'padrao', reg: 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8) };
+    var v = document.createElement('div'); v.className = 'veu';
+    v.innerHTML = '<div class="folha"><h3>🚛 Lançar carga do dia</h3><div class="q">' + esc(D.fazenda.nome) + ' · Safra ' + esc(D.safra || '') + '</div>' +
+      '<div class="g2"><div class="campo"><label class="l">Data *</label><input type="date" id="rData" value="' + hoje() + '" max="' + hoje() + '"></div>' +
+      '<div class="campo"><label class="l">Talhão *</label><select id="rTal"><option value="">— escolher —</option>' + nomes.map(function (t) {
+        return '<option value="' + esc(t) + '"' + (t === (talIni || (ult && !col[ult.talhao] ? ult.talhao : '')) ? ' selected' : '') + '>' + esc(t) + (col[t] ? ' · colhido' : '') + '</option>'; }).join('') + '</select></div></div>' +
+      '<div class="g3"><div class="campo"><label class="l">Placa</label><input id="rPlaca" autocapitalize="characters" placeholder="QBX-4C21"></div>' +
+      '<div class="campo"><label class="l">Nº romaneio</label><input id="rNum" inputmode="numeric"></div>' +
+      '<div class="campo"><label class="l">Destino</label><input id="rDest" list="rDestL" value="' + esc((ult && ult.destino) || '') + '" placeholder="armazém"></div></div>' +
+      '<datalist id="rDestL">' + dest.map(function (x) { return '<option value="' + esc(x) + '">'; }).join('') + '</datalist>' +
+      '<div class="campo"><label class="l">Peso bruto (kg) *</label><input id="rBruto" inputmode="decimal" placeholder="ex.: 38540"></div>' +
+      '<div class="g2"><div class="campo"><label class="l">Umidade (%)</label><input id="rUmid" inputmode="decimal" placeholder="ex.: 16,8"></div>' +
+      '<div class="campo"><label class="l">Impureza (%)</label><input id="rImp" inputmode="decimal" placeholder="ex.: 1,6"></div></div>' +
+      '<label class="l">Desconto</label><div class="seg" id="rModo"><button data-m="padrao" class="on">Regra padrão</button><button data-m="armazem">Líquido do armazém</button></div>' +
+      '<div class="campo oculto" id="rLiqBox"><label class="l">Peso líquido do romaneio (kg) *</label><input id="rLiq" inputmode="decimal" placeholder="o líquido que veio no romaneio"></div>' +
+      '<div class="rm-calc" id="rCalc"></div>' +
+      '<button class="btn" id="rOk">✔ Salvar carga</button><button class="btn sec" id="rOutra">Salvar e lançar outra</button><button class="btn sec" id="rNao" style="border:0">Cancelar</button></div>';
+    document.body.appendChild(v);
+    var q = function (s) { return v.querySelector(s); };
+    function vals() { return { bruto: rmNum(q('#rBruto').value), u: rmNum(q('#rUmid').value), i: rmNum(q('#rImp').value), liq: rmNum(q('#rLiq').value) }; }
+    function calc() {
+      var x = vals(), box = q('#rCalc');
+      if (!(x.bruto > 0)) { box.innerHTML = ''; return; }
+      var seco = x.u > 14 ? x.bruto * (100 - x.u) / 86 : x.bruto, pad = rmPadrao(x.bruto, x.u, x.i);
+      var lin = function (a, b, c) { return '<div class="' + (c || '') + '"><span>' + a + '</span><b>' + b + '</b></div>'; };
+      var h = lin('Peso bruto', rmKg(x.bruto));
+      if (st.modo === 'padrao') {
+        if (x.u > 14) h += lin('Umidade ' + n(x.u, 1) + '% (padrão 14%)', '− ' + rmKg(x.bruto - seco));
+        if (x.i > 1) h += lin('Impureza ' + n(x.i, 1) + '% (padrão 1%)', '− ' + rmKg(seco - pad));
+        h += lin('Líquido', rmKg(pad) + ' · ' + n(pad / 60, 1) + ' sc', 'tot') + lin('Desconto total', rmKg(x.bruto - pad) + ' (' + n((1 - pad / x.bruto) * 100, 1) + '%)');
+      } else if (x.liq > 0) {
+        h += lin('Desconto do armazém', '− ' + rmKg(x.bruto - x.liq) + ' (' + n((1 - x.liq / x.bruto) * 100, 1) + '%)') +
+          lin('Líquido', rmKg(x.liq) + ' · ' + n(x.liq / 60, 1) + ' sc', 'tot') + lin('Pela regra padrão seria', rmKg(pad));
+        if (x.liq > x.bruto) h += '<div class="alerta">O líquido não pode ser maior que o peso bruto.</div>';
+        else if (pad - x.liq >= 1) h += '<div class="alerta">⚠️ O armazém descontou ' + rmKg(pad - x.liq) + ' (' + n((pad - x.liq) / 60, 1) + ' sc) a mais que a regra padrão nesta carga.</div>';
+      }
+      box.innerHTML = h;
+    }
+    ['#rBruto', '#rUmid', '#rImp', '#rLiq'].forEach(function (s) { q(s).oninput = calc; });
+    v.querySelectorAll('[data-m]').forEach(function (b) { b.onclick = function () {
+      st.modo = b.dataset.m; v.querySelectorAll('[data-m]').forEach(function (o) { o.classList.toggle('on', o === b); });
+      q('#rLiqBox').classList.toggle('oculto', st.modo !== 'armazem'); calc();
+    }; });
+    q('#rNao').onclick = function () { v.remove(); };
+    async function salvar(outra) {
+      var x = vals(), t = q('#rTal').value;
+      if (!t) { q('#rTal').focus(); toast('Escolha o talhão'); return; }
+      if (!(x.bruto >= 100)) { q('#rBruto').focus(); toast('Informe o peso bruto em kg'); return; }
+      if (st.modo === 'armazem' && !(x.liq > 0 && x.liq <= x.bruto)) { q('#rLiq').focus(); toast('Informe o líquido do romaneio (até o peso bruto)'); return; }
+      v.querySelectorAll('.btn').forEach(function (b) { b.disabled = true; });
+      var r = await rmEnviar('', { talhao: t, data: q('#rData').value, placa: q('#rPlaca').value, numero: q('#rNum').value, destino: q('#rDest').value,
+        bruto: x.bruto, umidade: x.u, impureza: x.i, modo: st.modo, liquido: st.modo === 'armazem' ? x.liq : '', reg_id: st.reg },
+        function (r) { return '✔ Carga lançada: ' + t + ' · ' + n((r && r.liquido) / 60, 1) + ' sc'; });
+      v.querySelectorAll('.btn').forEach(function (b) { b.disabled = false; });
+      if (!r) return;
+      if (!outra) { v.remove(); return; }
+      // próxima carga: mesmo dia, talhão e destino; limpa os pesos
+      st.reg = 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+      ['#rPlaca', '#rNum', '#rBruto', '#rUmid', '#rImp', '#rLiq'].forEach(function (s) { q(s).value = ''; });
+      calc(); q('#rBruto').focus();
+    }
+    q('#rOk').onclick = function () { salvar(false); };
+    q('#rOutra').onclick = function () { salvar(true); };
+    calc();
   }
 
   /* ---------- plantio: evolução, talhões e lançamento da área plantada no dia (gerente) ---------- */
