@@ -3,10 +3,17 @@
    Pedido do consultor em 07/12/2026: cada bloco do mapa (B1…B15, VITRINE…) passa a ser desenhado pelas
    parcelas do KML "PARCELAS_PESQUISA.kml" que caem dentro dele, mantendo o nome do bloco. Assim os dados
    lançados em cada bloco continuam ligados a ele.
-   Etapa 1 (esta): PRÉVIA, não muda nada. Só calcula em qual bloco atual cai o centro de cada parcela e
-   guarda o resumo em config (consulta em /api/status/parcelas-cp).
+   Etapa 1: PRÉVIA, não muda nada. Só calcula em qual bloco atual cai o centro de cada parcela e guarda o
+   resumo em config (consulta em /api/status/parcelas-cp).
+   Etapa 2 (aplicarParcelasCP, uma vez só): B3, B4, B6, B7, B9, B10, B12, B13, B14, B15 e VITRINE viram faixas
+   (colunas de parcelas do KML encostadas), cada faixa um talhão com número (B4-01…, ver FAIXAS). Os dados
+   lançados no bloco (plantio, colheita, chuva, aplicações) são copiados para cada faixa (ha proporcional à
+   área) e as fotos vão para a faixa do ponto do GPS. B1, B2, B5, B8, B11, PATIO e Talhão 5 não mudam.
+   Parcela que não caiu em nenhum bloco vai para o bloco mais perto (até 30 m).
+   Antes de gravar guarda uma cópia do que era (config); grava tudo de uma vez (ou nada).
    ============================================================ */
 import { areaHa } from './kml.js';
+import { mudouDados } from './quadros.js';
 
 const CHAVE = 'mapa:parcelas-cp-previa-0712';
 const FAZENDA = 'centro de pesquisa', PRODUTOR = 'vsl pesquisa';
@@ -17,7 +24,7 @@ const PARC = '50507,23523,51265,18153,49883,17971,49125,23341;52167,23740,52925,
 export function parcelas() {
   return PARC.split(';').map((s) => {
     const n = s.split(',').map(Number), r = [];
-    for (let i = 0; i < n.length; i += 2) r.push([X0 + n[i] / 1e7, Y0 + n[i + 1] / 1e7]);
+    for (let i = 0; i < n.length; i += 2) r.push([Math.round((X0 + n[i] / 1e7) * 1e8) / 1e8, Math.round((Y0 + n[i + 1] / 1e7) * 1e8) / 1e8]);   // 8 casas: menos de 1 mm
     r.push(r[0].slice());
     return r;
   });
@@ -39,7 +46,7 @@ const dentro = (ft, x, y) => poligonos(ft.geometry).some((pl) => pl.length && de
 const centroAnel = (r) => { let sx = 0, sy = 0; const n = r.length - 1; for (let i = 0; i < n; i++) { sx += r[i][0]; sy += r[i][1]; } return [sx / n, sy / n]; };
 
 export async function acharFazendaCP(env) {
-  const { results } = await env.DB.prepare(`SELECT f.id, f.area_ha, f.talhoes, p.nome AS produtor FROM fazendas f LEFT JOIN produtores p ON p.id = f.produtor_id
+  const { results } = await env.DB.prepare(`SELECT f.id, f.area_ha, f.talhoes, f.n_talhoes, p.nome AS produtor FROM fazendas f LEFT JOIN produtores p ON p.id = f.produtor_id
       WHERE lower(trim(f.nome)) = ?`).bind(FAZENDA).all();
   return (results || []).filter((f) => norm(f.produtor) === PRODUTOR);
 }
@@ -69,7 +76,243 @@ export async function previaParcelasCP(env) {
   return grava();
 }
 
+const CHAVE_APL = 'mapa:parcelas-cp-v2-0712', CHAVE_BKP = 'mapa:parcelas-cp-v2-backup-0712';
+// blocos divididos em faixas (pedido do consultor em 07/12/2026, desenho aprovado): cada faixa é um talhão (B4-01…).
+// Faixa = parcelas do KML de colunas encostadas (sem carreador entre elas), desenhada pelo contorno delas.
+// Numeração por linha, do leste para o oeste, seguindo de um bloco para o outro: B4 1–14 → B6 15–18 → B9 19–21 → B14 22–26;
+// VITRINE 1–20 → B7 21–24 → B10 25–27 → B15 28–32; B3 1–8; B13 1–5; B12 1–5. ini = número da 1ª faixa do bloco;
+// f = faixas (do leste para o oeste) separadas por ';', cada uma com os índices das parcelas (na ordem da lista acima).
+const FAIXAS = {
+  B4: { ini: 1, f: '46;45,2480,2484,2488,2489,2490,2491,2492,2493,2494,2495,2496,2497,2498,2499,2500;44,2479,2483,2487,2501,2502,2503,2504,2505,2506,2507,2508,2509,2510,2511,2512;43,2478,2482,2486,2513,2514,2515,2516,2517,2518,2519,2520,2521,2522,2523,2524;42,2477,2481,2485,2525,2526,2527,2528,2529,2530,2531,2532,2533,2534,2535,2536;41,2466,2471,2476;40,2465,2470,2475;39,2464,2469,2474;38,2463,2468,2473;37,2462,2467,2472;2537;2538;2539;2540' },
+  B6: { ini: 15, f: '50,505,509,513,517,521,525,529,533,537,541,545,549,553,557,2342,2344,2345,2346,2347,2348,2349,2350,2351,2352,2353,2354,2355,2356,2357,2372,2374,2375,2376,2377,2378,2379,2380,2381,2382,2383,2384,2385,2386,2387,2402,2404,2405,2406,2407,2408,2409,2410,2411,2412,2413,2414,2415,2416,2417,2432,2434,2435,2436,2437,2438,2439,2440,2441,2442,2443,2444,2445,2446,2447;49,504,508,512,516,520,524,528,532,536,540,544,548,552,556,2222,2224,2225,2226,2227,2228,2229,2230,2231,2232,2233,2234,2235,2236,2237,2252,2254,2255,2256,2257,2258,2259,2260,2261,2262,2263,2264,2265,2266,2267,2282,2284,2285,2286,2287,2288,2289,2290,2291,2292,2293,2294,2295,2296,2297,2312,2314,2315,2316,2317,2318,2319,2320,2321,2322,2323,2324,2325,2326,2327;48,503,507,511,515,519,523,527,531,535,539,543,547,551,555,2102,2104,2105,2106,2107,2108,2109,2110,2111,2112,2113,2114,2115,2116,2117,2132,2134,2135,2136,2137,2138,2139,2140,2141,2142,2143,2144,2145,2146,2147,2162,2164,2165,2166,2167,2168,2169,2170,2171,2172,2173,2174,2175,2176,2177,2192,2194,2195,2196,2197,2198,2199,2200,2201,2202,2203,2204,2205,2206,2207;47,502,506,510,514,518,522,526,530,534,538,542,546,550,554,1982,1984,1985,1986,1987,1988,1989,1990,1991,1992,1993,1994,1995,1996,1997,2012,2014,2015,2016,2017,2018,2019,2020,2021,2022,2023,2024,2025,2026,2027,2042,2044,2045,2046,2047,2048,2049,2050,2051,2052,2053,2054,2055,2056,2057,2072,2074,2075,2076,2077,2078,2079,2080,2081,2082,2083,2084,2085,2086,2087' },
+  B9: { ini: 19, f: '2541,2549,2557,2565,2657,2658,2659,2660,2661,2662,2663,2664,2665,2666,2667,2668;2542,2550,2558,2566,2645,2646,2647,2648,2649,2650,2651,2652,2653,2654,2655,2656;2543,2551,2559,2567,2633,2634,2635,2636,2637,2638,2639,2640,2641,2642,2643,2644' },
+  B14: { ini: 22, f: '2548,2556,2564,2572,2621,2622,2623,2624,2625,2626,2627,2628,2629,2630,2631,2632;2547,2555,2563,2571,2609,2610,2611,2612,2613,2614,2615,2616,2617,2618,2619,2620;2546,2554,2562,2570,2597,2598,2599,2600,2601,2602,2603,2604,2605,2606,2607,2608;2545,2553,2561,2569,2585,2586,2587,2588,2589,2590,2591,2592,2593,2594,2595,2596;2544,2552,2560,2568,2573,2574,2575,2576,2577,2578,2579,2580,2581,2582,2583,2584' },
+  VITRINE: { ini: 1, f: '82;81;73;74;75;76;77;78;79;80;72;63;64;65;66;67;68;69;70;71' },
+  B7: { ini: 21, f: '56,563,575,587,599,611,623,635,647,659,671,683,695,707,719,2343,2358,2359,2360,2361,2362,2363,2364,2365,2366,2367,2368,2369,2370,2371,2373,2388,2389,2390,2391,2392,2393,2394,2395,2396,2397,2398,2399,2400,2401,2403,2418,2419,2420,2421,2422,2423,2424,2425,2426,2427,2428,2429,2430,2431,2433,2448,2449,2450,2451,2452,2453,2454,2455,2456,2457,2458,2459,2460,2461;57,564,576,588,600,612,624,636,648,660,672,684,696,708,720,2223,2238,2239,2240,2241,2242,2243,2244,2245,2246,2247,2248,2249,2250,2251,2253,2268,2269,2270,2271,2272,2273,2274,2275,2276,2277,2278,2279,2280,2281,2283,2298,2299,2300,2301,2302,2303,2304,2305,2306,2307,2308,2309,2310,2311,2313,2328,2329,2330,2331,2332,2333,2334,2335,2336,2337,2338,2339,2340,2341;58,565,577,589,601,613,625,637,649,661,673,685,697,709,721,2103,2118,2119,2120,2121,2122,2123,2124,2125,2126,2127,2128,2129,2130,2131,2133,2148,2149,2150,2151,2152,2153,2154,2155,2156,2157,2158,2159,2160,2161,2163,2178,2179,2180,2181,2182,2183,2184,2185,2186,2187,2188,2189,2190,2191,2193,2208,2209,2210,2211,2212,2213,2214,2215,2216,2217,2218,2219,2220,2221;59,566,578,590,602,614,626,638,650,662,674,686,698,710,722,1983,1998,1999,2000,2001,2002,2003,2004,2005,2006,2007,2008,2009,2010,2011,2013,2028,2029,2030,2031,2032,2033,2034,2035,2036,2037,2038,2039,2040,2041,2043,2058,2059,2060,2061,2062,2063,2064,2065,2066,2067,2068,2069,2070,2071,2073,2088,2089,2090,2091,2092,2093,2094,2095,2096,2097,2098,2099,2100,2101' },
+  B10: { ini: 25, f: '60,567,579,591,603,615,627,639,651,663,675,687,699,711,723,1863,1878,1879,1880,1881,1882,1883,1884,1885,1886,1887,1888,1889,1890,1891,1893,1908,1909,1910,1911,1912,1913,1914,1915,1916,1917,1918,1919,1920,1921,1923,1938,1939,1940,1941,1942,1943,1944,1945,1946,1947,1948,1949,1950,1951,1953,1968,1969,1970,1971,1972,1973,1974,1975,1976,1977,1978,1979,1980,1981;61,568,580,592,604,616,628,640,652,664,676,688,700,712,724,1743,1758,1759,1760,1761,1762,1763,1764,1765,1766,1767,1768,1769,1770,1771,1773,1788,1789,1790,1791,1792,1793,1794,1795,1796,1797,1798,1799,1800,1801,1803,1818,1819,1820,1821,1822,1823,1824,1825,1826,1827,1828,1829,1830,1831,1833,1848,1849,1850,1851,1852,1853,1854,1855,1856,1857,1858,1859,1860,1861;62,569,581,593,605,617,629,641,653,665,677,689,701,713,725,1623,1638,1639,1640,1641,1642,1643,1644,1645,1646,1647,1648,1649,1650,1651,1653,1668,1669,1670,1671,1672,1673,1674,1675,1676,1677,1678,1679,1680,1681,1683,1698,1699,1700,1701,1702,1703,1704,1705,1706,1707,1708,1709,1710,1711,1713,1728,1729,1730,1731,1732,1733,1734,1735,1736,1737,1738,1739,1740,1741' },
+  B15: { ini: 28, f: '51,558,570,582,594,606,618,630,642,654,666,678,690,702,714,1444,1473,1474,1475,1476,1477,1478,1479,1480,1481,1482,1483,1484,1485,1486,1489,1518,1519,1520,1521,1522,1523,1524,1525,1526,1527,1528,1529,1530,1531,1534,1563,1564,1565,1566,1567,1568,1569,1570,1571,1572,1573,1574,1575,1576,1579,1608,1609,1610,1611,1612,1613,1614,1615,1616,1617,1618,1619,1620,1621;52,559,571,583,595,607,619,631,643,655,667,679,691,703,715,1264,1293,1294,1295,1296,1297,1298,1299,1300,1301,1302,1303,1304,1305,1306,1309,1338,1339,1340,1341,1342,1343,1344,1345,1346,1347,1348,1349,1350,1351,1354,1383,1384,1385,1386,1387,1388,1389,1390,1391,1392,1393,1394,1395,1396,1399,1428,1429,1430,1431,1432,1433,1434,1435,1436,1437,1438,1439,1440,1441;53,560,572,584,596,608,620,632,644,656,668,680,692,704,716,1084,1113,1114,1115,1116,1117,1118,1119,1120,1121,1122,1123,1124,1125,1126,1129,1158,1159,1160,1161,1162,1163,1164,1165,1166,1167,1168,1169,1170,1171,1174,1203,1204,1205,1206,1207,1208,1209,1210,1211,1212,1213,1214,1215,1216,1219,1248,1249,1250,1251,1252,1253,1254,1255,1256,1257,1258,1259,1260,1261;54,561,573,585,597,609,621,633,645,657,669,681,693,705,717,904,933,934,935,936,937,938,939,940,941,942,943,944,945,946,949,978,979,980,981,982,983,984,985,986,987,988,989,990,991,994,1023,1024,1025,1026,1027,1028,1029,1030,1031,1032,1033,1034,1035,1036,1039,1068,1069,1070,1071,1072,1073,1074,1075,1076,1077,1078,1079,1080,1081;55,562,574,586,598,610,622,634,646,658,670,682,694,706,718,728,755,756,757,758,759,760,761,762,763,764,765,766,767,768,771,798,799,800,801,802,803,804,805,806,807,808,809,810,811,816,843,844,845,846,847,848,849,850,851,852,853,854,855,856,860,887,888,889,890,891,892,893,894,895,896,897,898,899,900' },
+  B3: { ini: 1, f: '13;12,158,183,208,233,258,283,308,333,358,383,408,433,458,483;11,157,182,207,232,257,282,307,332,357,382,407,432,457,482;10,156,181,206,231,256,281,306,331,356,381,406,431,456,481;9,155,180,205,230,255,280,305,330,355,380,405,430,455,480;8,154,179,204,229,254,279,304,329,354,379,404,429,454,479;7,153,178,203,228,253,278,303,328,353,378,403,428,453,478;6,152,177,202,227,252,277,302,327,352,377,402,427,452,477' },
+  B13: { ini: 1, f: '36,176,201,226,251,276,301,326,351,376,401,426,451,476,501,1443,1459,1460,1461,1462,1463,1464,1465,1466,1467,1468,1469,1470,1471,1472,1488,1504,1505,1506,1507,1508,1509,1510,1511,1512,1513,1514,1515,1516,1517,1533,1549,1550,1551,1552,1553,1554,1555,1556,1557,1558,1559,1560,1561,1562,1578,1594,1595,1596,1597,1598,1599,1600,1601,1602,1603,1604,1605,1606,1607;35,175,200,225,250,275,300,325,350,375,400,425,450,475,500,1263,1279,1280,1281,1282,1283,1284,1285,1286,1287,1288,1289,1290,1291,1292,1308,1324,1325,1326,1327,1328,1329,1330,1331,1332,1333,1334,1335,1336,1337,1353,1369,1370,1371,1372,1373,1374,1375,1376,1377,1378,1379,1380,1381,1382,1398,1414,1415,1416,1417,1418,1419,1420,1421,1422,1423,1424,1425,1426,1427;34,174,199,224,249,274,299,324,349,374,399,424,449,474,499,1083,1099,1100,1101,1102,1103,1104,1105,1106,1107,1108,1109,1110,1111,1112,1128,1144,1145,1146,1147,1148,1149,1150,1151,1152,1153,1154,1155,1156,1157,1173,1189,1190,1191,1192,1193,1194,1195,1196,1197,1198,1199,1200,1201,1202,1218,1234,1235,1236,1237,1238,1239,1240,1241,1242,1243,1244,1245,1246,1247;33,173,198,223,248,273,298,323,348,373,398,423,448,473,498,903,919,920,921,922,923,924,925,926,927,928,929,930,931,932,948,964,965,966,967,968,969,970,971,972,973,974,975,976,977,993,1009,1010,1011,1012,1013,1014,1015,1016,1017,1018,1019,1020,1021,1022,1038,1054,1055,1056,1057,1058,1059,1060,1061,1062,1063,1064,1065,1066,1067;32,172,197,222,247,272,297,322,347,372,397,422,447,472,497,727,741,742,743,744,745,746,747,748,749,750,751,752,753,754,770,784,785,786,787,788,789,790,791,792,793,794,795,796,797,815,829,830,831,832,833,834,835,836,837,838,839,840,841,842,859,873,874,875,876,877,878,879,880,881,882,883,884,885,886' },
+  B12: { ini: 1, f: '31,87,91,96,101,106,111,116,121,126,131,136,141,146,151,1442,1445,1446,1447,1448,1449,1450,1451,1452,1453,1454,1455,1456,1457,1458,1487,1490,1491,1492,1493,1494,1495,1496,1497,1498,1499,1500,1501,1502,1503,1532,1535,1536,1537,1538,1539,1540,1541,1542,1543,1544,1545,1546,1547,1548,1577,1580,1581,1582,1583,1584,1585,1586,1587,1588,1589,1590,1591,1592,1593;30,86,90,95,100,105,110,115,120,125,130,135,140,145,150,1262,1265,1266,1267,1268,1269,1270,1271,1272,1273,1274,1275,1276,1277,1278,1307,1310,1311,1312,1313,1314,1315,1316,1317,1318,1319,1320,1321,1322,1323,1352,1355,1356,1357,1358,1359,1360,1361,1362,1363,1364,1365,1366,1367,1368,1397,1400,1401,1402,1403,1404,1405,1406,1407,1408,1409,1410,1411,1412,1413;29,85,89,94,99,104,109,114,119,124,129,134,139,144,149,1082,1085,1086,1087,1088,1089,1090,1091,1092,1093,1094,1095,1096,1097,1098,1127,1130,1131,1132,1133,1134,1135,1136,1137,1138,1139,1140,1141,1142,1143,1172,1175,1176,1177,1178,1179,1180,1181,1182,1183,1184,1185,1186,1187,1188,1217,1220,1221,1222,1223,1224,1225,1226,1227,1228,1229,1230,1231,1232,1233;28,84,88,93,98,103,108,113,118,123,128,133,138,143,148,902,905,906,907,908,909,910,911,912,913,914,915,916,917,918,947,950,951,952,953,954,955,956,957,958,959,960,961,962,963,992,995,996,997,998,999,1000,1001,1002,1003,1004,1005,1006,1007,1008,1037,1040,1041,1042,1043,1044,1045,1046,1047,1048,1049,1050,1051,1052,1053;27,83,92,97,102,107,112,117,122,127,132,137,142,147,726,729,730,731,732,733,734,735,736,737,738,739,740,769,772,773,774,775,776,777,778,779,780,781,782,783,812,813,814,817,818,819,820,821,822,823,824,825,826,827,828,857,858,861,862,863,864,865,866,867,868,869,870,871,872,901' }
+};
+const SEPARADOS = Object.keys(FAIXAS);
+// contorno (envoltória convexa) dos pontos de uma faixa
+function contorno(pts) {
+  const q = pts.map((p) => [p[0], p[1]]).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const cr = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const lo = [], up = [];
+  q.forEach((p) => { while (lo.length >= 2 && cr(lo[lo.length - 2], lo[lo.length - 1], p) <= 0) lo.pop(); lo.push(p); });
+  q.slice().reverse().forEach((p) => { while (up.length >= 2 && cr(up[up.length - 2], up[up.length - 1], p) <= 0) up.pop(); up.push(p); });
+  const h = lo.slice(0, -1).concat(up.slice(0, -1));
+  return h.concat([h[0].slice()]);
+}
+function metros(a, b) { const R = 6371000, r = Math.PI / 180, dx = (b[0] - a[0]) * r * Math.cos(((a[1] + b[1]) / 2) * r), dy = (b[1] - a[1]) * r; return R * Math.hypot(dx, dy); }
+// distância do ponto ao talhão (aproximada pelos vértices e meios das bordas)
+function pertoDe(ft, c) {
+  let m = Infinity;
+  poligonos(ft.geometry).forEach((pl) => { const r = pl[0] || []; for (let i = 0; i + 1 < r.length; i++) { m = Math.min(m, metros(c, r[i]), metros(c, [(r[i][0] + r[i + 1][0]) / 2, (r[i][1] + r[i + 1][1]) / 2])); } });
+  return m;
+}
+const r4 = (x) => Math.round(x * 10000) / 10000;
+// área da parcela em ha com 4 casas (areaHa arredonda em 2 e as parcelas do B4 têm ~0,014 ha)
+function haFino(r) {
+  let t = 0;
+  for (let i = 0; i < r.length; i++) { const p1 = r[i], p2 = r[(i + 1) % r.length]; t += (p2[0] - p1[0]) * Math.PI / 180 * (2 + Math.sin(p1[1] * Math.PI / 180) + Math.sin(p2[1] * Math.PI / 180)); }
+  return r4(Math.abs(t * 6378137 * 6378137 / 2) / 10000);
+}
+
+// dados de uma recomendação: lista de talhões e chaves com o nome do bloco viram uma por parcela.
+// parte (ha planejados) e aplicação parcial (ha) ficam proporcionais à área da parcela.
+function expandirRec(v, B, P, chave) {
+  if (Array.isArray(v)) {
+    const out = [];
+    v.forEach((x) => { if (x === B) P.forEach((p) => out.push(p.nome)); else out.push(expandirRec(x, B, P, '')); });
+    return out;
+  }
+  if (v && typeof v === 'object') {
+    const o = {};
+    Object.keys(v).forEach((k) => {
+      if (k !== B) { o[k] = expandirRec(v[k], B, P, k); return; }
+      P.forEach((p) => {
+        const x = v[k];
+        if (chave === 'parte' && typeof x === 'number') o[p.nome] = r4(x * p.f);
+        else if (chave === 'parcial' && Array.isArray(x)) o[p.nome] = x.map((it) => (it && typeof it === 'object' ? Object.assign({}, it, { ha: r4(Number(it.ha) * p.f) }, it.id ? { id: String(it.id) + '-' + p.nn } : {}) : it));
+        else o[p.nome] = JSON.parse(JSON.stringify(x));
+      });
+    });
+    return o;
+  }
+  return v;
+}
+function escalaLista(txt, f) {
+  let l; try { l = JSON.parse(txt || ''); } catch (e) { return txt; }
+  if (!Array.isArray(l)) return txt;
+  return JSON.stringify(l.map((x) => (x && typeof x === 'object' && Number(x.ha) > 0 ? Object.assign({}, x, { ha: r4(Number(x.ha) * f) }) : x)));
+}
+// cópia de uma linha para outro talhão (todas as colunas)
+function inserirCopia(env, tabela, linha, troca) {
+  const l = Object.assign({}, linha, troca), cols = Object.keys(l);
+  return env.DB.prepare('INSERT INTO ' + tabela + ' (' + cols.join(', ') + ') VALUES (' + cols.map(() => '?').join(', ') + ')').bind(...cols.map((c) => (l[c] === undefined ? null : l[c])));
+}
+async function linhas(env, sql, ...b) { return ((await env.DB.prepare(sql).bind(...b).all().catch(() => ({ results: [] }))).results) || []; }
+
+export async function aplicarParcelasCP(env) {
+  const feito = await env.DB.prepare('SELECT valor FROM config WHERE chave = ?').bind(CHAVE_APL).first().catch(() => null);
+  if (feito) return JSON.parse(feito.valor);
+  const out = { em: new Date().toISOString() };
+  const grava = async () => { await env.DB.prepare('INSERT INTO config (chave, valor) VALUES (?, ?) ON CONFLICT(chave) DO UPDATE SET valor = excluded.valor').bind(CHAVE_APL, JSON.stringify(out)).run(); return out; };
+  try { await env.DB.prepare('ALTER TABLE fazendas ADD COLUMN resumo TEXT').run(); } catch (e) { /* já existe */ }
+  const cands = await acharFazendaCP(env);
+  if (cands.length !== 1) { out.pulada = cands.length + ' fazenda(s) (esperado 1)'; return grava(); }
+  const f = cands[0], FID = f.id;
+  out.fazenda = FID;
+  let gj = null; try { gj = JSON.parse(f.talhoes || 'null'); } catch (e) { gj = null; }
+  const feats = ((gj && gj.features) || []).filter((ft) => ft && ft.geometry && nomeFt(ft));
+  const nomes = feats.map(nomeFt);
+  if (new Set(nomes.map(norm)).size !== nomes.length) { out.pulada = 'nomes de talhão repetidos no mapa'; return grava(); }
+  const ps = parcelas(), onde = distribuir(feats, ps);
+  out.perto = [];
+  onde.forEach((b, i) => {
+    if (b) return;
+    const c = centroAnel(ps[i]); let melhor = null, dm = Infinity;
+    feats.forEach((ft) => { const d = pertoDe(ft, c); if (d < dm) { dm = d; melhor = ft; } });
+    if (melhor && dm <= 30) { onde[i] = nomeFt(melhor); out.perto.push(nomeFt(melhor) + ' (' + Math.round(dm) + ' m)'); }
+  });
+  out.fora = onde.filter((x) => !x).length;
+  if (out.fora > 5) { out.pulada = out.fora + ' parcelas fora de todos os blocos'; return grava(); }
+  // confere: as parcelas de cada bloco separado são exatamente as da numeração
+  const erros = [], ordem = {};
+  SEPARADOS.forEach((B) => {
+    ordem[B] = FAIXAS[B].f.split(';').map((x) => x.split(',').map(Number));
+    const todos = [].concat(...ordem[B]).sort((a, b) => a - b);
+    const meus = onde.map((b, i) => (b === B ? i : -1)).filter((i) => i >= 0);
+    if (meus.join(',') !== todos.join(',')) erros.push(B + ': ' + meus.length + ' parcelas no mapa, esperado ' + todos.length);
+    ordem[B].forEach((_, k) => { const nm = B + '-' + String(FAIXAS[B].ini + k).padStart(2, '0'); if (nomes.some((x) => norm(x) === norm(nm))) erros.push('já existe o talhão ' + nm); });
+  });
+  if (erros.length) { out.pulada = erros; return grava(); }
+
+  const bkp = { talhoes: f.talhoes, area_ha: f.area_ha, n_talhoes: f.n_talhoes };
+  let dif = 0;
+  out.blocos = {};
+  const novosFeats = [], partesDe = {};   // bloco separado → [{nome, f, nn, ft}]
+  const usados = new Set(feats.map((ft) => String((ft.properties && ft.properties.id) || '')));
+  (gj.features || []).forEach((ft) => {
+    const nm = ft && ft.geometry ? nomeFt(ft) : '';
+    if (!nm) { novosFeats.push(ft); return; }
+    const antes = Number(ft.properties.area_ha) || areaHa(poligonos(ft.geometry));
+    if (ordem[nm]) {
+      const P = [];
+      ordem[nm].forEach((grupo, k) => {
+        const anel = grupo.length === 1 ? ps[grupo[0]] : contorno([].concat(...grupo.map((ix) => ps[ix].slice(0, -1))));
+        const nn = String(FAIXAS[nm].ini + k).padStart(2, '0'), nome = nm + '-' + nn, area = haFino(anel);
+        const props = JSON.parse(JSON.stringify(ft.properties));
+        PROPS.forEach((c) => { if (typeof props[c] === 'string' && props[c].trim() === nm) props[c] = nome; });
+        if (typeof props['TALHÃO'] === 'string') props['TALHÃO'] = nome;
+        props.nome = nome; props.area_ha = area; props.parcela_de = nm; props.parcela = nn;
+        delete props.n_partes;
+        let id = String(ft.properties.id || nm) + '-' + nn; while (usados.has(id)) id += 'x';
+        usados.add(id); props.id = id;
+        const nf = { type: 'Feature', properties: props, geometry: { type: 'Polygon', coordinates: [anel] } };
+        novosFeats.push(nf);
+        P.push({ nome, nn, f: antes > 0 ? area / antes : 0, ft: nf, area });
+        dif += area;
+      });
+      dif -= antes;
+      partesDe[nm] = P;
+      out.blocos[nm] = { separado: P.length, antes, depois: Math.round(P.reduce((s, p) => s + p.area, 0) * 100) / 100 };
+      return;
+    }
+    // blocos sem divisão (B1, B2, B5, B8, B11, PATIO, Talhão 5): ficam como estão
+    novosFeats.push(ft);
+  });
+  gj.features = novosFeats;
+  const aF = Number(f.area_ha) || 0, novaF = aF > 0 ? Math.round((aF + dif) * 100) / 100 : aF;
+  const cmds = [env.DB.prepare("UPDATE fazendas SET talhoes = ?, n_talhoes = ?, area_ha = ?, resumo = NULL, atualizado_em = datetime('now') WHERE id = ?").bind(JSON.stringify(gj), gj.features.length, novaF, FID)];
+  out.n_talhoes = gj.features.length;
+  out.area_fazenda = { antes: aF, depois: novaF };
+
+  // dados lançados nos blocos separados: copiados para cada parcela (ha proporcional à área)
+  out.dados = {};
+  const conta = (k, n) => { out.dados[k] = (out.dados[k] || 0) + n; };
+  const ph = SEPARADOS.map(() => '?').join(',');
+  const pla = await linhas(env, 'SELECT * FROM plantio WHERE fazenda_id = ? AND talhao IN (' + ph + ')', FID, ...SEPARADOS);
+  const col = await linhas(env, 'SELECT * FROM colheita WHERE fazenda_id = ? AND talhao IN (' + ph + ')', FID, ...SEPARADOS);
+  const chu = await linhas(env, 'SELECT * FROM chuva_talhao WHERE fazenda_id = ? AND talhao IN (' + ph + ')', FID, ...SEPARADOS);
+  bkp.plantio = pla; bkp.colheita = col; bkp.chuva_talhao = chu;
+  pla.forEach((r) => {
+    partesDe[r.talhao].forEach((p) => {
+      const troca = { talhao: p.nome };
+      if ('lanc' in r && r.lanc) troca.lanc = escalaLista(r.lanc, p.f);
+      if ('partes' in r && r.partes) troca.partes = escalaLista(r.partes, p.f);
+      cmds.push(inserirCopia(env, 'plantio', r, troca));
+    });
+    cmds.push(env.DB.prepare('DELETE FROM plantio WHERE fazenda_id = ? AND safra = ? AND talhao = ?').bind(FID, r.safra, r.talhao));
+    conta('plantio', 1);
+  });
+  col.forEach((r) => {
+    partesDe[r.talhao].forEach((p) => cmds.push(inserirCopia(env, 'colheita', r, { talhao: p.nome })));
+    cmds.push(env.DB.prepare('DELETE FROM colheita WHERE fazenda_id = ? AND safra = ? AND talhao = ?').bind(FID, r.safra, r.talhao));
+    conta('colheita', 1);
+  });
+  chu.forEach((r) => {
+    partesDe[r.talhao].forEach((p) => cmds.push(inserirCopia(env, 'chuva_talhao', r, { talhao: p.nome, id: String(r.id) + '-' + p.nn })));
+    cmds.push(env.DB.prepare('DELETE FROM chuva_talhao WHERE id = ?').bind(r.id));
+    conta('chuva_talhao', 1);
+  });
+  const recs = await linhas(env, 'SELECT id, dados FROM recomendacoes WHERE fazenda_id = ?', FID);
+  bkp.recomendacoes = [];
+  recs.forEach((x) => {
+    let d; try { d = JSON.parse(x.dados || '{}'); } catch (e) { return; }
+    let novo = d;
+    SEPARADOS.forEach((B) => { novo = expandirRec(novo, B, partesDe[B], ''); });
+    const txt = JSON.stringify(novo);
+    if (txt !== JSON.stringify(d)) { bkp.recomendacoes.push(x); conta('recomendacoes', 1); cmds.push(env.DB.prepare("UPDATE recomendacoes SET dados = ?, atualizado_em = datetime('now') WHERE id = ?").bind(txt, x.id)); }
+  });
+  // fotos e registros: vão para a parcela onde está o ponto do GPS (ou a mais perto); sem GPS ficam com o nome do bloco
+  const its = await linhas(env, 'SELECT id, relatorio_id, talhao, talhao_id, lat, lon FROM itens WHERE talhao IN (' + ph + ') AND relatorio_id IN (SELECT id FROM relatorios WHERE fazenda_id = ?)', ...SEPARADOS, FID);
+  bkp.itens = its;
+  const relsMudam = {};
+  out.sem_gps = 0;
+  its.forEach((it) => {
+    const P = partesDe[it.talhao];
+    if (it.lat == null || it.lon == null) { out.sem_gps++; return; }
+    let alvo = P.find((p) => dentro(p.ft, it.lon, it.lat)) || null;
+    if (!alvo) { let md = Infinity; P.forEach((p) => { const d = metros(centroAnel(p.ft.geometry.coordinates[0]), [it.lon, it.lat]); if (d < md) { md = d; alvo = p; } }); }
+    cmds.push(env.DB.prepare('UPDATE itens SET talhao = ?, talhao_id = ? WHERE id = ?').bind(alvo.nome, alvo.ft.properties.id, it.id));
+    conta('registros', 1);
+    relsMudam[it.relatorio_id] = 1;
+  });
+  // relatórios com registros refeitos: no mapa copiado, o bloco separado vira as parcelas
+  const rids = Object.keys(relsMudam);
+  out.relatorios = 0;
+  for (let i = 0; i < rids.length; i += 50) {
+    const lote = rids.slice(i, i + 50);
+    const rels = await linhas(env, 'SELECT id, talhoes FROM relatorios WHERE id IN (' + lote.map(() => '?').join(',') + ')', ...lote);
+    rels.forEach((x) => {
+      let g = null; try { g = JSON.parse(x.talhoes || 'null'); } catch (e) { g = null; }
+      if (!g || !Array.isArray(g.features)) return;
+      let mudou = false;
+      const nf = [];
+      g.features.forEach((ft) => { const P = partesDe[nomeFt(ft)]; if (P) { mudou = true; P.forEach((p) => nf.push(JSON.parse(JSON.stringify(p.ft)))); } else nf.push(ft); });
+      if (mudou) { g.features = nf; out.relatorios++; cmds.push(env.DB.prepare('UPDATE relatorios SET talhoes = ? WHERE id = ?').bind(JSON.stringify(g), x.id)); }
+    });
+  }
+  const rom = await env.DB.prepare('SELECT COUNT(*) AS n FROM romaneios WHERE fazenda_id = ? AND talhao IN (' + ph + ')').bind(FID, ...SEPARADOS).first().catch(() => null);
+  out.romaneios_no_bloco = (rom && rom.n) || 0;
+
+  // cópia do que era antes (para voltar se precisar), depois tudo de uma vez
+  try { await env.DB.prepare('INSERT INTO config (chave, valor) VALUES (?, ?) ON CONFLICT(chave) DO UPDATE SET valor = excluded.valor').bind(CHAVE_BKP, JSON.stringify(bkp)).run(); }
+  catch (e) { out.pulada = 'não consegui guardar a cópia: ' + String((e && e.message) || e).slice(0, 200); return grava(); }
+  try { await env.DB.batch(cmds); }
+  catch (e) { out.pulada = 'erro ao gravar (nada mudou): ' + String((e && e.message) || e).slice(0, 300); delete out.dados; return grava(); }
+  out.comandos = cmds.length;
+  await mudouDados(env).catch(() => {});
+  return grava();
+}
+
 export async function statusParcelasCP(env) {
+  const a = await env.DB.prepare('SELECT valor FROM config WHERE chave = ?').bind(CHAVE_APL).first().catch(() => null);
+  if (a) return JSON.parse(a.valor);
   const c = await env.DB.prepare('SELECT valor FROM config WHERE chave = ?').bind(CHAVE).first().catch(() => null);
   return c ? JSON.parse(c.valor) : { feito: false };
 }

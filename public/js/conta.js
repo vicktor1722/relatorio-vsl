@@ -23,6 +23,52 @@
     abrir('telaLogin');
   }
 
+  // talhão dividido em parcelas (3 ou mais partes juntas, que cobrem pelo menos 30% da caixa em volta delas):
+  // o nome vai no meio do conjunto. Partes espalhadas (mesmo nome em lugares diferentes) seguem como antes.
+  function grupoParcelas(g) {
+    var polys = !g || g.type !== 'MultiPolygon' ? [] : (g.coordinates || []);
+    if (polys.length < 3) return null;
+    var x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity, soma = 0;
+    polys.forEach(function (rings) {
+      var r = rings && rings[0]; if (!r || r.length < 3) return;
+      var a = 0;
+      for (var i = 0, j = r.length - 1; i < r.length; j = i++) {
+        a += r[j][0] * r[i][1] - r[i][0] * r[j][1];
+        if (r[i][0] < x0) x0 = r[i][0]; if (r[i][0] > x1) x1 = r[i][0]; if (r[i][1] < y0) y0 = r[i][1]; if (r[i][1] > y1) y1 = r[i][1];
+      }
+      soma += Math.abs(a / 2);
+    });
+    var caixa = (x1 - x0) * (y1 - y0);
+    if (!(caixa > 0) || soma < caixa * 0.3) return null;
+    return { x: (x0 + x1) / 2, y: (y0 + y1) / 2, a: soma, x0: x0, x1: x1, y0: y0, y1: y1 };
+  }
+  // número de cada parcela só quando cabe nela na tela (deitado ou em pé); longe, fica só o nome do bloco
+  function numerosParcelas(mapa, pqs, blocos) {
+    const ver = function () {
+      pqs.forEach(function (l) {
+        const tt = l.getTooltip(), el = tt && tt.getElement(); if (!el) return;
+        const b = l.getBounds(), p1 = mapa.latLngToContainerPoint(b.getNorthWest()), p2 = mapa.latLngToContainerPoint(b.getSouthEast());
+        const w = Math.abs(p2.x - p1.x), h = Math.abs(p2.y - p1.y);
+        el.style.display = ''; el.classList.remove('mp-vert');
+        const ow = el.offsetWidth, oh = el.offsetHeight, deitado = w >= ow + 4 && h >= oh + 2, emPe = !deitado && h >= ow + 4 && w >= oh + 2;
+        if (emPe) el.classList.add('mp-vert');
+        el.style.display = deitado || emPe ? '' : 'none';
+        try { tt.update(); } catch (e) {}
+      });
+      // número que encosta no nome do bloco fica escondido
+      setTimeout(function () {
+        (blocos || []).forEach(function (bl) {
+          const be = bl.getElement && bl.getElement(), bx = be && (be.firstElementChild || be).getBoundingClientRect(); if (!bx || !bx.width) return;
+          pqs.forEach(function (l) {
+            const tt = l.getTooltip(), el = tt && tt.getElement(); if (!el || el.style.display === 'none') return;
+            const r = el.getBoundingClientRect();
+            if (r.left < bx.right && r.right > bx.left && r.top < bx.bottom && r.bottom > bx.top) el.style.display = 'none';
+          });
+        });
+      }, 0);
+    };
+    mapa.whenReady(ver); mapa.on('zoomend', ver);
+  }
   function alternarModo() {
     modoCriar = !modoCriar;
     $('#loginExtra').classList.toggle('oculto', !modoCriar);
@@ -405,12 +451,24 @@
       style: function () { return { color: '#FFD54A', weight: 2, fillColor: '#FFD54A', fillOpacity: 0.12 }; },
       onEachFeature: function (f, l) {
         const nm = String((f.properties && f.properties.nome) || '').trim(), a = Number(f.properties && f.properties.area_ha) || 0;
-        if (nm && (!maior[nm] || a > maior[nm].a)) maior[nm] = { l: l, a: a };
+        if (nm && (!maior[nm] || a > maior[nm].a)) maior[nm] = { l: l, a: a, f: f };
       }
     }).addTo(m);
+    const pqs = [], grpL = {};
     Object.keys(maior).forEach(function (nm) {
+      const gpl = grupoParcelas(maior[nm].f && maior[nm].f.geometry);   // talhão em parcelas: o nome no meio do conjunto
+      if (gpl) { L.tooltip({ permanent: true, direction: 'center', className: 'fz-rot' }).setLatLng([gpl.y, gpl.x]).setContent(esc(nm)).addTo(m); return; }
+      const pr = (maior[nm].f && maior[nm].f.properties) || {};
+      if (pr.parcela_de && pr.parcela) {   // parcela de bloco dividido: só o número, quando couber; o nome do bloco vai no meio
+        const l = maior[nm].l, bb = l.getBounds(), de = String(pr.parcela_de);
+        l.bindTooltip(esc(String(pr.parcela)), { permanent: true, direction: 'center', className: 'fz-rot fz-parc' }); pqs.push(l);
+        if (grpL[de]) grpL[de].extend(bb); else grpL[de] = L.latLngBounds(bb.getSouthWest(), bb.getNorthEast());
+        return;
+      }
       maior[nm].l.bindTooltip(esc(nm), { permanent: true, direction: 'center', className: 'fz-rot' });
     });
+    const blocos = Object.keys(grpL).map(function (de) { return L.tooltip({ permanent: true, direction: 'center', className: 'fz-rot fz-bloco' }).setLatLng(grpL[de].getCenter()).setContent(esc(de)).addTo(m); });
+    if (pqs.length) numerosParcelas(m, pqs, blocos);
     const enquadrar = function () { try { m.invalidateSize(); m.fitBounds(camada.getBounds(), { padding: [14, 14] }); } catch (e) {} };
     enquadrar();
     // a tela pode estar abrindo (ainda sem tamanho): enquadra de novo

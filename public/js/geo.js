@@ -257,7 +257,27 @@
 
 
   // ponto para escrever o nome do talhão: um só por talhão, mesmo em várias partes (no centro da maior parte).
+  // talhão dividido em parcelas (3 ou mais partes juntas, que cobrem pelo menos 30% da caixa em volta delas):
+  // o nome vai no meio do conjunto. Partes espalhadas (mesmo nome em lugares diferentes) seguem como antes.
+  function grupoParcelas(g) {
+    var polys = !g || g.type !== 'MultiPolygon' ? [] : (g.coordinates || []);
+    if (polys.length < 3) return null;
+    var x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity, soma = 0;
+    polys.forEach(function (rings) {
+      var r = rings && rings[0]; if (!r || r.length < 3) return;
+      var a = 0;
+      for (var i = 0, j = r.length - 1; i < r.length; j = i++) {
+        a += r[j][0] * r[i][1] - r[i][0] * r[j][1];
+        if (r[i][0] < x0) x0 = r[i][0]; if (r[i][0] > x1) x1 = r[i][0]; if (r[i][1] < y0) y0 = r[i][1]; if (r[i][1] > y1) y1 = r[i][1];
+      }
+      soma += Math.abs(a / 2);
+    });
+    var caixa = (x1 - x0) * (y1 - y0);
+    if (!(caixa > 0) || soma < caixa * 0.3) return null;
+    return { x: (x0 + x1) / 2, y: (y0 + y1) / 2, a: soma, x0: x0, x1: x1, y0: y0, y1: y1 };
+  }
   function rotulosParte(g) {
+    var gp = grupoParcelas(g); if (gp) return [{ x: gp.x, y: gp.y, a: gp.a }];
     var polys = !g ? [] : g.type === 'Polygon' ? [g.coordinates] : (g.coordinates || []), l = [];
     polys.forEach(function (rings) {
       var r = rings && rings[0]; if (!r || !r.length) return;
@@ -292,6 +312,7 @@
     };
 
     let s = '<svg viewBox="0 0 ' + W + ' ' + H + '" xmlns="http://www.w3.org/2000/svg">';
+    const grp = {}, pqs = [];
     feats.forEach(function (f) {
       const g = f.geometry; if (!g) return;
       const polys = g.type === 'Polygon' ? [g.coordinates] : g.coordinates;
@@ -301,12 +322,37 @@
         }).join(' ');
         s += '<path d="' + d + '" fill="rgba(27,122,67,.15)" stroke="#1B7A43" stroke-width="2.5"/>';
       });
+      const pr = f.properties || {};
+      if (pr.parcela_de && pr.parcela) {   // parcela de bloco dividido: só o número, se couber; o nome do bloco vai uma vez no meio
+        const G = grp[pr.parcela_de] || (grp[pr.parcela_de] = { x0: Infinity, x1: -Infinity, y0: Infinity, y1: -Infinity });
+        let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+        polys.forEach(function (rings) { (rings[0] || []).forEach(function (q) { const x = px(q[0]), y = py(q[1]); x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }); });
+        G.x0 = Math.min(G.x0, x0); G.x1 = Math.max(G.x1, x1); G.y0 = Math.min(G.y0, y0); G.y1 = Math.max(G.y1, y1);
+        const tn = String(pr.parcela), fs = Math.min(18, (x1 - x0) * 0.8 / (0.62 * tn.length), (y1 - y0) * 0.8);
+        if (fs >= 9) pqs.push({ x: (x0 + x1) / 2, y: (y0 + y1) / 2, fs: fs, t: tn });
+        return;
+      }
       rotulosParte(g).forEach(function (pt) {   // o nome em cada parte do talhão
         s += '<text x="' + px(pt.x).toFixed(1) + '" y="' + py(pt.y).toFixed(1) +
           '" font-size="22" font-weight="600" fill="#146034" text-anchor="middle" ' +
           'font-family="sans-serif" paint-order="stroke" stroke="#fff" stroke-width="5">' +
           esc(f.properties.nome) + '</text>';
       });
+    });
+    const caixas = [];
+    Object.keys(grp).forEach(function (de) {
+      const G = grp[de]; if (!(G.x1 > G.x0)) return;
+      const x = (G.x0 + G.x1) / 2, y = (G.y0 + G.y1) / 2;
+      caixas.push({ x: x, y: y, w: 0.62 * 22 * de.length + 8, h: 28 });
+      s += '<text x="' + x.toFixed(1) + '" y="' + y.toFixed(1) + '" font-size="22" font-weight="700" fill="#146034" text-anchor="middle" dominant-baseline="central" ' +
+        'font-family="sans-serif" paint-order="stroke" stroke="#fff" stroke-width="5">' + esc(de) + '</text>';
+    });
+    // número da parcela que encostaria no nome do bloco fica de fora
+    pqs.forEach(function (q) {
+      const w = 0.62 * q.fs * q.t.length, h = q.fs * 1.1;
+      if (caixas.some(function (c) { return Math.abs(c.x - q.x) * 2 < c.w + w && Math.abs(c.y - q.y) * 2 < c.h + h; })) return;
+      s += '<text x="' + q.x.toFixed(1) + '" y="' + q.y.toFixed(1) + '" font-size="' + q.fs.toFixed(1) + '" font-weight="600" fill="#146034" text-anchor="middle" dominant-baseline="central" ' +
+        'font-family="sans-serif" paint-order="stroke" stroke="#fff" stroke-width="' + (q.fs * 0.2).toFixed(1) + '">' + esc(q.t) + '</text>';
     });
     (o.pontos || []).forEach(function (p) {
       if (p.lat == null) return;

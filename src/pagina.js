@@ -5,7 +5,7 @@
 
 import { AGRO_REL_CSS, AGRO_REL_JS, blocosAgro } from './agrorel.js';
 import { safraPadrao } from './safras.js';
-import { medidaPx, posicionarRotulos, textosRotulos } from './rotulos.js';
+import { medidaPx, posicionarRotulos, textosRotulos, parcelaDe, juntarParcela, rotulosGrupos } from './rotulos.js';
 import { ZAP_JS, semZap, zap } from './zap.js';
 
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -173,7 +173,7 @@ function mapaSVG(talhoes, itens) {
   const px = l => (l - minX) / (maxX - minX) * W, py = l => H - (l - minY) / (maxY - minY) * H;
 
   let s = `<svg viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg">`;
-  const rot = [], fino = feats.length > 60;   // fazenda com muitos talhões: contorno mais fino
+  const rot = [], grp = {}, fino = feats.length > 60;   // fazenda com muitos talhões: contorno mais fino
   feats.forEach(f => {
     each(f, rings => {
       const d = rings.map(r => 'M' + r.map(p => px(p[0]).toFixed(1) + ',' + py(p[1]).toFixed(1)).join('L') + 'Z').join(' ');
@@ -181,9 +181,11 @@ function mapaSVG(talhoes, itens) {
     });
     // nome (e área) dentro da maior parte do talhão, com a letra do tamanho que cabe nele
     const nome = String(f.properties && f.properties.nome || ''), haT = Number(f.properties && f.properties.area_ha) || 0;
-    const md = nome ? medidaPx(f.geometry, px, py) : null;
-    if (md) rot.push(Object.assign(md, { l1: nome, l2: haT ? haT.toFixed(1).replace('.', ',') + ' ha' : '' }));
+    const md = nome ? medidaPx(f.geometry, px, py) : null, pq = parcelaDe(f);
+    if (md && pq) { juntarParcela(grp, pq.de, md); rot.push(Object.assign(md, { l1: pq.n, l2: '', soCabe: true })); }
+    else if (md) rot.push(Object.assign(md, { l1: nome, l2: haT ? haT.toFixed(1).replace('.', ',') + ' ha' : '' }));
   });
+  rot.push(...rotulosGrupos(grp));
   s += textosRotulos(posicionarRotulos(rot, { W, H, max1: 20, min1: 12, r2: 0.82, min2: 10 }), { cor: '#146034', peso1: 600, peso2: 400, esc });
   itens.filter(i => i.lat != null).forEach(i => {
     s += `<circle cx="${px(i.lon).toFixed(1)}" cy="${py(i.lat).toFixed(1)}" r="7" fill="${i.tipo === 'video' ? '#D93025' : '#1B7A43'}" stroke="#fff" stroke-width="2.5"/>`;
