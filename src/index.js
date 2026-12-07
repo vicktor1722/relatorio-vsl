@@ -354,37 +354,6 @@ export default {
       if (rota === '/api/status/calib') { const { results: cs } = await env.DB.prepare("SELECT chave, valor FROM config WHERE chave IN ('calib:pontes-1311','calib:comodoro-1311')").all().catch(() => ({ results: [] })); const o = {}; (cs || []).forEach((c) => { o[c.chave] = JSON.parse(c.valor); }); return json(Object.keys(o).length ? o : { pendente: true }); }
       if (rota === '/api/status/limpeza') { const c = await env.DB.prepare("SELECT valor FROM config WHERE chave = 'limpeza:protocolos-1211'").first().catch(() => null); return json(c ? JSON.parse(c.valor) : { pendente: true }); }
       // consulta temporária (protegida por chave), só leitura: plantio da La Gloria (conferir a % plantada)
-      // TEMPORÁRIO: diagnóstico (só leitura) das fotos "fora dos talhões" de uma conta (pedido do administrador); sai logo depois de usar
-      if (rota === '/api/status/diag-fora') {
-        const k = String(url.searchParams.get('k') || '');
-        const hx = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(k)))).map((b) => b.toString(16).padStart(2, '0')).join('');
-        if (hx !== '8963b6b32260205c4612a7e8351f4425862a025fe9aa0c5df1361987c6fe1292') return json({ erro: 'não encontrado' }, 404);
-        const us = (await env.DB.prepare("SELECT id, nome FROM usuarios WHERE lower(nome) LIKE '%balena%' OR lower(email) LIKE '%balena%'").all()).results || [];
-        const dentro = (x, y, anel) => { let c = false; for (let i = 0, j = anel.length - 1; i < anel.length; j = i++) { const xi = anel[i][0], yi = anel[i][1], xj = anel[j][0], yj = anel[j][1]; if (((yi > y) !== (yj > y)) && (x < (xj - xi) * (y - yi) / ((yj - yi) || 1e-12) + xi)) c = !c; } return c; };
-        const ler = (t) => { try { return (JSON.parse(t || '{}') || {}).features || []; } catch (e) { return null; } };
-        const doPonto = (fs, lon, lat) => { for (const f of fs || []) { const g = f.geometry; if (!g) continue; const ps = g.type === 'Polygon' ? [g.coordinates] : g.type === 'MultiPolygon' ? g.coordinates : []; for (const rs of ps) { if (rs && rs[0] && dentro(lon, lat, rs[0])) return ((f.properties || {}).nome || '?') + (rs.length > 1 && rs.slice(1).some((h) => dentro(lon, lat, h)) ? ' (no buraco)' : ''); } } return null; };
-        const perto = (fs, lon, lat) => { let m = 1e12, n = ''; const kx = 111320 * Math.cos(lat * Math.PI / 180), ky = 110540; for (const f of fs || []) { const g = f.geometry; if (!g) continue; const ps = g.type === 'Polygon' ? [g.coordinates] : g.type === 'MultiPolygon' ? g.coordinates : []; for (const rs of ps) for (const r of rs || []) for (let i = 1; i < (r || []).length; i++) { const ax = (r[i - 1][0] - lon) * kx, ay = (r[i - 1][1] - lat) * ky, bx = (r[i][0] - lon) * kx, by = (r[i][1] - lat) * ky, dx = bx - ax, dy = by - ay, L = dx * dx + dy * dy || 1e-9, t = Math.max(0, Math.min(1, -(ax * dx + ay * dy) / L)), d = Math.hypot(ax + t * dx, ay + t * dy); if (d < m) { m = d; n = (f.properties || {}).nome || '?'; } } } return n ? n + ' a ' + Math.round(m) + ' m' : null; };
-        const out = [];
-        for (const u of us) {
-          const rels = (await env.DB.prepare("SELECT id, fazenda_id, fazenda, data_inicio, status, length(talhoes) AS kml_rel, talhoes, criado_em, atualizado_em FROM relatorios WHERE usuario_id = ? ORDER BY criado_em DESC LIMIT 12").bind(u.id).all()).results || [];
-          for (const r of rels) {
-            const its = (await env.DB.prepare("SELECT id, tipo, talhao, lat, lon, precisao_m, capturado_em, criado_em FROM itens WHERE relatorio_id = ? AND tipo <> 'texto' ORDER BY capturado_em").bind(r.id).all()).results || [];
-            const fora = its.filter((i) => !i.talhao);
-            if (!fora.length) { out.push({ conta: u.nome, rel: r.id, fazenda: r.fazenda, itens: its.length, fora: 0 }); continue; }
-            const fz = r.fazenda_id ? await env.DB.prepare('SELECT nome, length(talhoes) AS kml, talhoes, n_talhoes, atualizado_em FROM fazendas WHERE id = ?').bind(r.fazenda_id).first() : null;
-            const fsR = ler(r.talhoes), fsF = fz ? ler(fz.talhoes) : null;
-            const g0 = (fsF || [])[0] && fsF[0].geometry && fsF[0].geometry.coordinates;
-            out.push({ conta: u.nome, rel: r.id, fazenda: r.fazenda, status: r.status, data: r.data_inicio, rel_criado: r.criado_em, rel_atual: r.atualizado_em,
-              talhoes_rel: fsR ? fsR.length : 'erro', talhoes_faz: fsF ? fsF.length : (fz ? 'erro' : 'sem fazenda'), faz_atual: fz && fz.atualizado_em, mesmo_mapa: !!fz && r.talhoes === fz.talhoes,
-              tipo_geom: (fsF || []).slice(0, 3).map((f) => f.geometry && f.geometry.type), exemplo_coord: g0 ? JSON.stringify(g0).slice(0, 80) : null,
-              itens: its.length, n_fora: fora.length,
-              fora: fora.slice(0, 40).map((i) => ({ id: i.id, tipo: i.tipo, lat: i.lat, lon: i.lon, prec: i.precisao_m, cap: i.capturado_em, criado: i.criado_em,
-                pelo_mapa_rel: i.lat != null ? doPonto(fsR, i.lon, i.lat) : 'sem GPS', pelo_mapa_faz: i.lat != null ? doPonto(fsF, i.lon, i.lat) : 'sem GPS',
-                mais_perto_faz: i.lat != null ? perto(fsF, i.lon, i.lat) : null })) });
-          }
-        }
-        return json({ ok: true, contas: us.length, out });
-      }
       if (rota === '/api/status/renomeio-rs') return json(await statusRenomeioRS(env));
       if (rota === '/api/status/renomeio') { const c = await env.DB.prepare("SELECT valor FROM config WHERE chave = 'renomeio:pindaituba-127'").first().catch(() => null); return json(c ? JSON.parse(c.valor) : { feito: false }); }
       // diagnóstico só de tamanhos (sem nomes nem conteúdo): ajuda a achar dado grande que estoura o processamento
