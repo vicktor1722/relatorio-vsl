@@ -253,14 +253,32 @@ export async function avisarAplicacoes(env, quem) {
   return contas;
 }
 
+// visita frequente (repetir = a cada N dias desde data, até "ate"): cai no dia d? Fora da lista pular e da lista feitos.
+// Lembrete de um dia só: cai no próprio dia.
+function listaDias(v) { try { const a = JSON.parse(v || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; } }
+export function caiNoDia(x, d) {
+  const n = Number(x.repetir) || 0;
+  if (!n) return x.data === d;
+  if (!x.data || d < x.data || (x.ate && d > x.ate)) return false;
+  const dif = Math.round((Date.parse(d + 'T12:00:00Z') - Date.parse(x.data + 'T12:00:00Z')) / 864e5);
+  return dif % n === 0 && listaDias(x.pular).indexOf(d) < 0 && listaDias(x.feitos).indexOf(d) < 0;
+}
+
 // visitas e lembretes do dia (horário de MT) de uma conta, numa notificação só
 export async function mensagemLembretes(env, uid) {
   const hoje = new Date(Date.now() - 4 * 3600e3).toISOString().slice(0, 10);
   let l = [];
   try {
-    l = (await env.DB.prepare(`SELECT l.tipo, l.titulo, l.hora, l.obs, l.responsavel, f.nome AS fazenda FROM lembretes_agro l LEFT JOIN fazendas f ON f.id = l.fazenda_id
-        WHERE l.usuario_id = ? AND l.data = ? AND l.feito = 0 ORDER BY l.hora`).bind(uid, hoje).all()).results || [];
-  } catch (e) { return null; }   // tabela ainda não existe
+    l = (await env.DB.prepare(`SELECT l.tipo, l.titulo, l.data, l.hora, l.obs, l.responsavel, l.repetir, l.ate, l.feitos, l.pular, f.nome AS fazenda FROM lembretes_agro l LEFT JOIN fazendas f ON f.id = l.fazenda_id
+        WHERE l.usuario_id = ? AND l.feito = 0 AND (l.data = ? OR (l.repetir > 0 AND l.data <= ? AND (l.ate = '' OR l.ate IS NULL OR l.ate >= ?))) ORDER BY l.hora`).bind(uid, hoje, hoje, hoje).all()).results || [];
+    l = l.filter((x) => caiNoDia(x, hoje));
+  } catch (e) {
+    // colunas das visitas frequentes ainda não criadas: só as de um dia
+    try {
+      l = (await env.DB.prepare(`SELECT l.tipo, l.titulo, l.hora, l.obs, l.responsavel, f.nome AS fazenda FROM lembretes_agro l LEFT JOIN fazendas f ON f.id = l.fazenda_id
+          WHERE l.usuario_id = ? AND l.data = ? AND l.feito = 0 ORDER BY l.hora`).bind(uid, hoje).all()).results || [];
+    } catch (e2) { return null; }   // tabela ainda não existe
+  }
   if (!l.length) return null;
   const linha = (x) => (x.hora ? x.hora + ' · ' : '') + (x.tipo === 'visita' ? 'Visita' + (x.fazenda ? ' à ' + x.fazenda : '') : (x.titulo || 'Lembrete') + (x.fazenda ? ' · ' + x.fazenda : '')) +
     (x.tipo === 'visita' && x.titulo ? ' — ' + x.titulo : '') + (x.responsavel ? ' (' + x.responsavel + ')' : '');
@@ -281,11 +299,21 @@ export async function avisarPertoDaHora(env) {
   catch (e) {
     try { await env.DB.prepare("ALTER TABLE lembretes_agro ADD COLUMN aviso2h TEXT DEFAULT ''").run(); } catch (e2) { return 0; }   // tabela ainda não existe
   }
-  const { results } = await env.DB.prepare(`SELECT l.id, l.usuario_id, l.tipo, l.titulo, l.data, l.hora, l.obs, l.responsavel, l.aviso2h, f.nome AS fazenda
-      FROM lembretes_agro l LEFT JOIN fazendas f ON f.id = l.fazenda_id
-      WHERE l.feito = 0 AND l.hora != '' AND l.data IN (?, ?)`).bind(hoje, amanha).all();
+  let lista = [];
+  try {
+    const { results } = await env.DB.prepare(`SELECT l.id, l.usuario_id, l.tipo, l.titulo, l.data, l.hora, l.obs, l.responsavel, l.aviso2h, l.repetir, l.ate, l.feitos, l.pular, f.nome AS fazenda
+        FROM lembretes_agro l LEFT JOIN fazendas f ON f.id = l.fazenda_id
+        WHERE l.feito = 0 AND l.hora != '' AND (l.data IN (?, ?) OR (l.repetir > 0 AND l.data <= ? AND (l.ate = '' OR l.ate IS NULL OR l.ate >= ?)))`).bind(hoje, amanha, amanha, hoje).all();
+    // visita frequente: cada ocorrência de hoje ou amanhã vira um item com a data do dia
+    for (const x of results || []) for (const d of [hoje, amanha]) if (caiNoDia(x, d)) lista.push(Object.assign({}, x, { data: d }));
+  } catch (e) {
+    const { results } = await env.DB.prepare(`SELECT l.id, l.usuario_id, l.tipo, l.titulo, l.data, l.hora, l.obs, l.responsavel, l.aviso2h, f.nome AS fazenda
+        FROM lembretes_agro l LEFT JOIN fazendas f ON f.id = l.fazenda_id
+        WHERE l.feito = 0 AND l.hora != '' AND l.data IN (?, ?)`).bind(hoje, amanha).all();
+    lista = results || [];
+  }
   let n = 0;
-  for (const x of results || []) {
+  for (const x of lista) {
     const quando = Date.parse(x.data + 'T' + x.hora + ':00Z'), falta = Math.round((quando - agora) / 60000), chave = x.data + ' ' + x.hora;
     if (!(falta > 0 && falta <= 120) || x.aviso2h === chave) continue;
     // reserva antes de mandar: duas voltas do cron ao mesmo tempo não mandam duas vezes

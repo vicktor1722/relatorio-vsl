@@ -704,6 +704,18 @@ u.c-prev{background:#3B78C3}u.c-apl{background:#2F9E5B}u.c-perto{background:#E0A
 .ag-tipolemb button{flex:1;display:flex;align-items:center;justify-content:center;gap:6px;padding:10px 6px;border:1.5px solid #D5DED8;border-radius:12px;background:#fff;font-size:14px;color:#1F2A22}
 .ag-tipolemb button.on{border-color:#1E7B45;background:#EEF6F0;font-weight:600}
 .ag-tipolemb .ag-ico{width:24px;height:20px}
+/* visitas frequentes (repetir a cada N dias) */
+.ag-freq{border:1.5px solid #CFE3D6;background:#F3F8F4;border-radius:14px;padding:12px;margin:2px 0 12px}
+.ag-freq-t{font-weight:700;color:#1E7B45;margin-bottom:8px}
+.ag-seg{display:flex;background:#E4ECE6;border-radius:10px;padding:3px;gap:3px}
+.ag-seg button{flex:1;border:0;background:transparent;border-radius:8px;padding:9px 6px;font-size:14px;color:#5B6B60;font-weight:600}
+.ag-seg button.on{background:#fff;color:#1E7B45;box-shadow:0 1px 3px rgba(0,0,0,.12)}
+.ag-freq-n{display:flex;align-items:center;gap:10px;margin:12px 0 4px;font-size:15px}
+.ag-freq-n input{width:84px;text-align:center;font-size:18px;font-weight:700;padding:8px;border:1.5px solid #1E7B45;border-radius:10px}
+.ag-freq .ag-chips{display:flex;gap:6px;margin:6px 0 10px}
+.ag-freq .ag-chip.on{background:#EEF6F0;color:#1E7B45;border-color:#1E7B45;font-weight:700}
+.ag-freq .campo{margin-bottom:8px}
+.ag-freq-prox{background:#fff;border-radius:10px;padding:9px 10px;font-size:13.5px;color:#1E7B45}
 
 /* exportar planejamento em PDF */
 .ag-menu>button[data-m=vis],.ag-menu>button[data-m=pdf]{display:flex;align-items:center;gap:12px;width:100%;padding:14px 12px;margin-bottom:8px;border:1.5px solid #D5DED8;border-radius:14px;background:#fff;font-size:15.5px;color:#1F2A22;text-align:left}
