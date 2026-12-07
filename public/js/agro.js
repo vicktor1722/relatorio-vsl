@@ -965,7 +965,7 @@
       acoes.insertBefore(b, acoes.firstChild);
     }
     b.style.display = '';   // calendário para todas as contas (visitas e lembretes); aplicações só com o módulo
-    var lh = (ST.lembretes || []).filter(function (x) { return x.data === hoje() && !x.feito; }).length;
+    var lh = lembOcorr(hoje(), hoje()).filter(function (x) { return !x.feito; }).length;
     var n = (ST.mod.recomendacoes ? pertoDe('*').length : 0) + lh, i = b.querySelector('i');
     i.textContent = n > 9 ? '9+' : String(n); i.style.display = n ? '' : 'none';
     b.title = n ? n + ' compromisso(s) perto — calendário' : 'Calendário';
@@ -1212,7 +1212,10 @@
       ev.push({ d: v.d, k: 'rel', v: v, txt: 'Visita feita' + (v.fazenda ? ' · ' + v.fazenda : '') });
     });
     // visitas e lembretes programados (os sem fazenda aparecem em qualquer fazenda)
-    (ST.lembretes || []).forEach(function (l) {
+    // visitas frequentes: as ocorrências em volta do mês aberto no calendário
+    var m1 = R.cy ? R.cy + '-' + p2(R.cm + 1) + '-01' : hoje(), jde = addDias(m1, -40), jate = addDias(m1, 75);
+    if (R.sel && R.sel < jde) jde = R.sel; if (R.sel && R.sel > jate) jate = R.sel;
+    lembOcorr(jde, jate).forEach(function (l) {
       if (fid !== '*' && l.fazenda_id && l.fazenda_id !== fid) return;
       ev.push({ d: l.data, k: 'lemb', l: l, txt: txtLemb(l) });
     });
@@ -1291,11 +1294,13 @@
     }
     if (e.k === 'lemb') {
       var l = e.l, vis = l.tipo === 'visita', fl = l.fazenda_id ? cadFazDe(l.fazenda_id) : null;
-      return '<div class="ag-alerta c-' + (vis ? 'vis' : 'lem') + (l.feito ? ' feito' : '') + '" data-a="editlemb" data-v="' + esc(l.id) + '"><div class="ag-ai c-' + (vis ? 'vis' : 'lem') + '">' + (vis ? ICO_VIS : ICO_LEM) + '</div>' +
+      var lv = esc(l.id) + '|' + l.data, nr = Number(l.repetir) || 0;
+      return '<div class="ag-alerta c-' + (vis ? 'vis' : 'lem') + (l.feito ? ' feito' : '') + '" data-a="editlemb" data-v="' + lv + '"><div class="ag-ai c-' + (vis ? 'vis' : 'lem') + '">' + (vis ? ICO_VIS : ICO_LEM) + '</div>' +
         '<div class="ag-ac"><b>' + esc(e.txt) + '</b>' + (l.feito ? ' <span class="badge">feito</span>' : '') +
         '<span>' + (l.hora ? '🕘 ' + esc(l.hora) + ' · ' : '') + (vis && l.titulo ? esc(l.titulo) : (!vis && fl ? esc(fl.nome) : (vis ? 'visita programada' : 'lembrete'))) + (l.obs ? ' · ' + esc(l.obs) : '') +
-          (l.responsavel ? '<br>👤 ' + esc(l.responsavel) : '') + (l.hora && !l.feito ? '<br>🔔 avisa de manhã e às ' + esc(horaMenos2(l.hora)) : '') + '</span></div>' +
-        (!l.feito ? '<button class="ag-peq" data-a="feitolemb" data-v="' + esc(l.id) + '">✓ Feito</button>' : '') + '</div>';
+          (l.responsavel ? '<br>👤 ' + esc(l.responsavel) : '') + (nr ? '<br>🔁 a cada ' + nr + (nr === 1 ? ' dia' : ' dias') + (l.ate ? ' até ' + curta(l.ate) : '') : '') +
+          (l.hora && !l.feito ? '<br>🔔 avisa de manhã e às ' + esc(horaMenos2(l.hora)) : '') + '</span></div>' +
+        (!l.feito ? '<button class="ag-peq" data-a="feitolemb" data-v="' + lv + '">✓ Feito</button>' : '') + '</div>';
     }
     if (e.k === 'colh') {
       var fc = fazDe(e.faz), hac = haDe(fc, e.tal);
@@ -1328,8 +1333,9 @@
       '<span class="c-vis">' + ICO_VIS + 'visita programada</span><span class="c-visf">' + ICO_VIS + 'visita feita</span><span class="c-lem">' + ICO_LEM + 'lembrete</span></div>';
     var ds = ev.filter(function (e) { return e.d === R.sel; });
     h += '<h2>' + dataBR(R.sel) + (R.sel === hoje() ? ' (hoje)' : '') + '</h2>' + (ds.length ? ds.map(function (e) { return linhaEvento(e, todas); }).join('') : '<div class="ag-dica">Nada neste dia.</div>');
-    var pl = (ST.lembretes || []).filter(function (l) { return !l.feito && l.data >= hoje() && (todas || !l.fazenda_id || l.fazenda_id === R.faz); })
-      .sort(function (a, b) { return (a.data + (a.hora || '')) < (b.data + (b.hora || '')) ? -1 : 1; }).slice(0, 6);
+    var jaS = {}, pl = lembOcorr(hoje(), addDias(hoje(), 400)).filter(function (l) { return !l.feito && (todas || !l.fazenda_id || l.fazenda_id === R.faz); })
+      .sort(function (a, b) { return (a.data + (a.hora || '')) < (b.data + (b.hora || '')) ? -1 : 1; })
+      .filter(function (l) { if (jaS[l.id]) return false; jaS[l.id] = 1; return true; }).slice(0, 6);   // visita frequente: só a próxima de cada uma
     if (pl.length) h += '<h2>Próximas visitas e lembretes</h2>' + pl.map(function (l) {
       return '<div class="ag-quando">' + dataBR(l.data).slice(0, 5) + ' · ' + quandoTxt(l.data).replace('atrasada', 'há') + '</div>' + linhaEvento({ d: l.data, k: 'lemb', l: l, txt: txtLemb(l) }, todas);
     }).join('');
@@ -1342,20 +1348,60 @@
   }
 
   /* ----- visitas e lembretes programados ----- */
+  // listas de dias guardadas como JSON (feitos/pular das visitas frequentes)
+  function lstDias(v) {
+    var a = v;
+    if (typeof a === 'string') { try { a = JSON.parse(a || '[]'); } catch (e) { a = []; } }
+    return Array.isArray(a) ? a.filter(function (d) { return /^\d{4}-\d{2}-\d{2}$/.test(d); }) : [];
+  }
+  function difDias(a, b) { return Math.round((Date.parse(b + 'T12:00:00Z') - Date.parse(a + 'T12:00:00Z')) / 864e5); }
+  // dias de uma série (a cada n dias desde ini, até fim), só os que caem entre de e ate
+  function diasSerie(ini, n, fim, de, ate, max) {
+    var out = [], d = ini;
+    if (!ini || !(n > 0)) return out;
+    if (fim && fim < ate) ate = fim;
+    if (d < de) d = addDias(ini, Math.ceil(difDias(ini, de) / n) * n);
+    for (var k = 0; d <= ate && k < (max || 800); k++, d = addDias(d, n)) out.push(d);
+    return out;
+  }
+  // todas as ocorrências entre de e ate: lembrete de um dia como está; visita frequente vira um item por dia (mesmo id, data do dia)
+  function lembOcorr(de, ate) {
+    var out = [];
+    (ST.lembretes || []).forEach(function (l) {
+      var n = Number(l.repetir) || 0;
+      if (!n) { if (l.data >= de && l.data <= ate) out.push(l); return; }
+      var pu = lstDias(l.pular), fe = lstDias(l.feitos);
+      diasSerie(l.data, n, l.ate || '', de, ate).forEach(function (d) {
+        if (pu.indexOf(d) < 0) out.push(Object.assign({}, l, { data: d, feito: fe.indexOf(d) >= 0 ? 1 : 0 }));
+      });
+    });
+    return out;
+  }
   function salvarLemb(l) {
     ST.lembretes = ST.lembretes || [];
+    if (Number(l.repetir) > 0) l = Object.assign({}, l, { feito: 0, feitos: lstDias(l.feitos), pular: lstDias(l.pular), ate: l.ate || '' });
+    else l = Object.assign({}, l, { repetir: 0, ate: '', feitos: [], pular: [] });
     var i = ST.lembretes.findIndex(function (x) { return x.id === l.id; });
     if (i >= 0) ST.lembretes[i] = l; else ST.lembretes.push(l);
     gravar(); enfileirar('/api/agro/lembrete', l); atualizarSino();
   }
-  function modalLembrete(l) {
+  function apagarLemb(l) {
+    ST.lembretes = (ST.lembretes || []).filter(function (x) { return x.id !== l.id; }); gravar(); enfileirar('/api/agro/lembrete/apagar', { id: l.id });
+    atualizarSino();
+  }
+  // dOc = o dia da ocorrência tocada (visita frequente)
+  function modalLembrete(l, dOc) {
     var novo = !l;
     var resps = (cad().responsaveis || []).map(function (x) { return x.nome; });
     l = l || { id: novoId('lb'), tipo: 'visita', fazenda_id: R.faz !== '*' ? R.faz : '', titulo: '', data: R.sel || hoje(), hora: '', obs: '', feito: 0, responsavel: resps.length === 1 ? resps[0] : (ST.ultResp || '') };
     if (l.responsavel && resps.indexOf(l.responsavel) < 0) resps.push(l.responsavel);
+    var nRep = Number(l.repetir) || 0, serie = nRep > 0, feitosL = lstDias(l.feitos);
+    if (!serie || !dOc) dOc = '';
+    var ocFeita = !!dOc && feitosL.indexOf(dOc) >= 0;
     var fzs = (cad().fazendas || []).slice().sort(function (a, b) { return a.nome.localeCompare(b.nome, 'pt-BR'); });
     var ov = document.createElement('div'); ov.className = 'ag-ov';
     ov.innerHTML = '<div class="ag-mod"><h3>' + (novo ? 'Programar' : 'Editar') + '</h3>' +
+      (dOc ? '<div class="ag-dica">🔁 Visita frequente — você tocou na de <b>' + dataBR(dOc) + '</b>' + (ocFeita ? ' (feita)' : '') + '. O que mudar aqui vale para todas.</div>' : '') +
       '<div class="ag-tipolemb"><button data-t="visita" class="' + (l.tipo === 'visita' ? 'on' : '') + '">' + ICO_VIS + 'Visita na fazenda</button>' +
       '<button data-t="lembrete" class="' + (l.tipo !== 'visita' ? 'on' : '') + '">' + ICO_LEM + 'Lembrete</button></div>' +
       '<div class="campo"><label id="lbFazLab">Fazenda</label><select id="lbFaz"><option value="">' + (l.tipo === 'visita' ? '— escolha a fazenda —' : '— nenhuma —') + '</option>' +
@@ -1363,15 +1409,41 @@
       '<div class="campo"><label id="lbTitLab">' + (l.tipo === 'visita' ? 'Assunto da visita (opcional)' : 'O que lembrar') + '</label><input id="lbTit" maxlength="120" value="' + esc(l.titulo || '') + '" placeholder="' + (l.tipo === 'visita' ? 'Ex.: avaliar emergência do TH-05' : 'Ex.: ligar para o gerente') + '"></div>' +
       '<div class="campo"><label>Responsável</label><select id="lbResp"><option value="">' + (resps.length ? '— escolha —' : '— cadastre em Produtores e fazendas —') + '</option>' +
         resps.map(function (n) { return '<option' + (n === l.responsavel ? ' selected' : '') + '>' + esc(n) + '</option>'; }).join('') + '</select></div>' +
-      '<div class="linha2"><div class="campo"><label>Dia</label><input type="date" id="lbData" value="' + esc(l.data) + '"></div>' +
+      '<div class="linha2"><div class="campo"><label id="lbDataLab">' + (serie ? 'Primeira visita' : 'Dia') + '</label><input type="date" id="lbData" value="' + esc(l.data) + '"></div>' +
       '<div class="campo"><label>Hora (opcional)</label><input type="time" id="lbHora" value="' + esc(l.hora || '') + '"></div></div>' +
+      '<div class="ag-freq"><div class="ag-freq-t">🔁 Visitas frequentes</div>' +
+        '<div class="ag-seg"><button data-r="0" class="' + (serie ? '' : 'on') + '">Só uma vez</button><button data-r="1" class="' + (serie ? 'on' : '') + '">Repetir</button></div>' +
+        '<div id="lbRepBox"' + (serie ? '' : ' style="display:none"') + '>' +
+          '<div class="ag-freq-n">A cada <input type="number" id="lbN" min="1" max="365" inputmode="numeric" value="' + (nRep || 15) + '"> dias</div>' +
+          '<div class="ag-chips">' + [7, 15, 21, 30].map(function (n) { return '<button class="ag-chip" data-n="' + n + '">' + n + '</button>'; }).join('') + '</div>' +
+          '<div class="campo"><label>Até (opcional)</label><input type="date" id="lbAte" value="' + esc(l.ate || '') + '"></div>' +
+          '<div class="ag-freq-prox" id="lbProx"></div>' +
+        '</div></div>' +
       '<div class="campo"><label>Observação (opcional)</label><input id="lbObs" maxlength="500" value="' + esc(l.obs || '') + '"></div>' +
-      '<div class="ag-dica">🔔 O aviso chega no celular de manhã cedo, no dia (junto com o das aplicações). Com hora marcada, chega outro <b>2 horas antes</b>.</div>' +
+      '<div class="ag-dica" id="lbDica"></div>' +
       '<button class="btn" data-m="ok">Salvar</button>' +
-      (novo ? '' : (l.feito ? '<button class="btn secundario" data-m="desfeito">Marcar como não feito</button>' : '') + '<button class="btn perigo" data-m="del">Excluir</button>') +
+      (dOc ? (ocFeita ? '<button class="btn secundario" data-m="desfeito">Marcar ' + curta(dOc) + ' como não feita</button>' : '<button class="btn secundario" data-m="feitooc">✓ Marcar ' + curta(dOc) + ' como feita</button>') : '') +
+      (novo ? '' : (!serie && l.feito ? '<button class="btn secundario" data-m="desfeito">Marcar como não feito</button>' : '') + '<button class="btn perigo" data-m="del">Excluir</button>') +
       '<button class="btn secundario" data-m="no">Cancelar</button></div>';
     document.body.appendChild(ov);
-    var tipo = l.tipo;
+    var tipo = l.tipo, repOn = serie;
+    function nVal() { var n = Math.round(Number($('#lbN', ov).value) || 0); return n >= 1 && n <= 365 ? n : 0; }
+    function pintarRep() {
+      $('#lbRepBox', ov).style.display = repOn ? '' : 'none';
+      ov.querySelectorAll('[data-r]').forEach(function (x) { x.classList.toggle('on', (x.dataset.r === '1') === repOn); });
+      $('#lbDataLab', ov).textContent = repOn ? (tipo === 'visita' ? 'Primeira visita' : 'Primeiro dia') : 'Dia';
+      var n = nVal(), d0 = $('#lbData', ov).value, ate = $('#lbAte', ov).value;
+      ov.querySelectorAll('[data-n]').forEach(function (x) { x.classList.toggle('on', Number(x.dataset.n) === n); });
+      var px = n && d0 ? diasSerie(d0, n, ate, d0 < hoje() ? hoje() : d0, addDias(hoje(), 3660), 5) : [];
+      $('#lbProx', ov).innerHTML = !n ? 'Escolha de 1 a 365 dias' : !d0 ? 'Escolha o dia da primeira visita' : !px.length ? 'Nenhuma visita daqui para frente' :
+        'Próximas: <b>' + px.slice(0, 4).map(curta).join(' · ') + '</b>' + (px.length > 4 ? ' …' : '');
+      $('#lbDica', ov).innerHTML = repOn ? '🔔 O aviso chega no celular de manhã cedo em <b>cada dia de ' + (tipo === 'visita' ? 'visita' : 'lembrete') + '</b> (e 2 horas antes, com hora marcada).'
+        : '🔔 O aviso chega no celular de manhã cedo, no dia (junto com o das aplicações). Com hora marcada, chega outro <b>2 horas antes</b>.';
+    }
+    pintarRep();
+    ['#lbN', '#lbData', '#lbAte'].forEach(function (q) { $(q, ov).addEventListener('input', pintarRep); $(q, ov).addEventListener('change', pintarRep); });
+    ov.querySelectorAll('[data-r]').forEach(function (b) { b.onclick = function () { repOn = b.dataset.r === '1'; pintarRep(); }; });
+    ov.querySelectorAll('[data-n]').forEach(function (b) { b.onclick = function () { $('#lbN', ov).value = b.dataset.n; pintarRep(); }; });
     ov.querySelectorAll('[data-t]').forEach(function (b) {
       b.onclick = function () {
         tipo = b.dataset.t;
@@ -1379,36 +1451,63 @@
         $('#lbFaz', ov).options[0].textContent = tipo === 'visita' ? '— escolha a fazenda —' : '— nenhuma —';
         $('#lbTitLab', ov).textContent = tipo === 'visita' ? 'Assunto da visita (opcional)' : 'O que lembrar';
         $('#lbTit', ov).placeholder = tipo === 'visita' ? 'Ex.: avaliar emergência do TH-05' : 'Ex.: ligar para o gerente';
+        pintarRep();
       };
     });
+    function fim() { ov.remove(); atualizarSino(); pintarRecs(); }
+    // excluir visita frequente: só o dia tocado, ou esse e os próximos
+    function perguntarExcluir() {
+      var md = ov.querySelector('.ag-mod'), d = dOc || l.data, primeira = d <= l.data;
+      md.innerHTML = '<h3>Excluir visita frequente</h3><div class="ag-dica">🔁 Repete a cada ' + nRep + (nRep === 1 ? ' dia' : ' dias') + ' desde ' + dataBR(l.data) + '.</div>' +
+        (dOc ? '<button class="btn secundario" data-m="delum">Excluir só a de ' + curta(dOc) + '</button>' : '') +
+        '<button class="btn perigo" data-m="delprox">' + (primeira ? 'Excluir todas' : 'Excluir a de ' + curta(d) + ' e as próximas') + '</button>' +
+        '<button class="btn secundario" data-m="no">Cancelar</button>';
+    }
     ov.onclick = function (ev) {
       var m = ev.target.dataset && ev.target.dataset.m;
       if (m === 'no' || ev.target === ov) { ov.remove(); return; }
       if (m === 'del') {
+        if (serie) { perguntarExcluir(); return; }
         if (!confirm('Excluir esta ' + (l.tipo === 'visita' ? 'visita' : 'lembrete') + '?')) return;
-        ST.lembretes = (ST.lembretes || []).filter(function (x) { return x.id !== l.id; }); gravar(); enfileirar('/api/agro/lembrete/apagar', { id: l.id });
-        ov.remove(); atualizarSino(); pintarRecs(); return;
+        apagarLemb(l); fim(); return;
       }
-      if (m === 'desfeito') { salvarLemb(Object.assign({}, l, { feito: 0 })); ov.remove(); pintarRecs(); return; }
+      if (m === 'delum') { salvarLemb(Object.assign({}, l, { pular: lstDias(l.pular).concat([dOc]) })); fim(); toast('Excluída a de ' + curta(dOc)); return; }
+      if (m === 'delprox') {
+        var d = dOc || l.data;
+        if (d <= l.data) apagarLemb(l); else salvarLemb(Object.assign({}, l, { ate: addDias(d, -1) }));
+        fim(); toast('Excluído'); return;
+      }
+      if (m === 'feitooc') { salvarLemb(Object.assign({}, l, { feitos: feitosL.concat([dOc]) })); fim(); toast('Marcado como feito'); return; }
+      if (m === 'desfeito') {
+        if (dOc) salvarLemb(Object.assign({}, l, { feitos: feitosL.filter(function (x) { return x !== dOc; }) }));
+        else salvarLemb(Object.assign({}, l, { feito: 0 }));
+        fim(); return;
+      }
       if (m !== 'ok') return;
       var fz = $('#lbFaz', ov).value, tit = $('#lbTit', ov).value.trim(), dt = $('#lbData', ov).value;
       if (tipo === 'visita' && !fz) { toast('Escolha a fazenda da visita'); return; }
       if (tipo !== 'visita' && !tit) { toast('Escreva o que lembrar'); return; }
       if (!dt) { toast('Escolha o dia'); return; }
+      var n = repOn ? nVal() : 0, ate = repOn ? $('#lbAte', ov).value : '';
+      if (repOn && !n) { toast('Repetir a cada quantos dias? (1 a 365)'); return; }
+      if (repOn && ate && ate < dt) { toast('A data final vem antes da primeira visita'); return; }
       var rp = $('#lbResp', ov).value;
       if (rp) ST.ultResp = rp;
-      var nl = Object.assign({}, l, { tipo: tipo, fazenda_id: fz, titulo: tit, data: dt, hora: $('#lbHora', ov).value || '', obs: $('#lbObs', ov).value.trim(), responsavel: rp });
+      var nl = Object.assign({}, l, { tipo: tipo, fazenda_id: fz, titulo: tit, data: dt, hora: $('#lbHora', ov).value || '', obs: $('#lbObs', ov).value.trim(), responsavel: rp,
+        repetir: n, ate: ate || '' });
+      // mudou o começo ou o intervalo: os dias já marcados/excluídos que não caem mais na série saem da lista
+      if (n) { var cai = function (d) { return d >= dt && difDias(dt, d) % n === 0; }; nl.feitos = lstDias(l.feitos).filter(cai); nl.pular = lstDias(l.pular).filter(cai); }
       salvarLemb(nl); ov.remove();
-      R.sel = dt; var dd0 = new Date(dt + 'T12:00:00'); R.cy = dd0.getFullYear(); R.cm = dd0.getMonth();
+      R.sel = dOc && n ? dOc : dt; var dd0 = new Date(R.sel + 'T12:00:00'); R.cy = dd0.getFullYear(); R.cm = dd0.getMonth();
       pintarRecs();
-      toast(novo ? (tipo === 'visita' ? 'Visita programada' : 'Lembrete salvo') + ' para ' + dataBR(dt).slice(0, 5) : 'Atualizado');
+      toast(novo ? (tipo === 'visita' ? (n ? 'Visita frequente programada' : 'Visita programada') : 'Lembrete salvo') + (n ? ': a cada ' + n + (n === 1 ? ' dia' : ' dias') + ' desde ' : ' para ') + dataBR(dt).slice(0, 5) : 'Atualizado');
     };
   }
   // no dia: mostra uma vez (ao abrir o app) as visitas e lembretes de hoje
   function avisarLembretesHoje() {
     var hj = hoje(), vistos = {};
     try { vistos = JSON.parse(localStorage.getItem('vsl-lemb-avisado') || '{}'); } catch (e) { vistos = {}; }
-    var l = (ST.lembretes || []).filter(function (x) { return x.data === hj && !x.feito && !vistos[x.id + '|' + hj]; });
+    var l = lembOcorr(hj, hj).filter(function (x) { return !x.feito && !vistos[x.id + '|' + hj]; });
     if (!l.length) return;
     l.forEach(function (x) { vistos[x.id + '|' + hj] = 1; });
     Object.keys(vistos).forEach(function (k) { if (k.split('|')[1] < hj) delete vistos[k]; });
@@ -1585,8 +1684,7 @@
   // o = { de, ate, resp ('*' = todos), faz ('*' = todas), apl, soUm (um responsável só: os sem responsável contam como dele) }
   function atividadesPeriodo(o) {
     var out = [];
-    (ST.lembretes || []).forEach(function (l) {
-      if (l.data < o.de || l.data > o.ate) return;
+    lembOcorr(o.de, o.ate).forEach(function (l) {
       if (o.resp !== '*' && (l.responsavel || '') !== o.resp && !(o.soUm && !l.responsavel)) return;
       if (o.faz !== '*' && l.fazenda_id && l.fazenda_id !== o.faz) return;
       out.push({ d: l.data, k: 'lemb', l: l, hora: l.hora || '' });
@@ -2255,8 +2353,17 @@
       if (global.App && App.abrirRelatorio) { R.inicio = false; tR.classList.add('oculto'); atualizarSino(); App.abrirRelatorio(v); }
       return;
     }
-    if (a === 'editlemb') { var le = (ST.lembretes || []).filter(function (x) { return x.id === v; })[0]; if (le) modalLembrete(le); return; }
-    if (a === 'feitolemb') { var lf = (ST.lembretes || []).filter(function (x) { return x.id === v; })[0]; if (lf) { salvarLemb(Object.assign({}, lf, { feito: 1 })); pintarRecs(); toast('Marcado como feito'); } return; }
+    if (a === 'editlemb') { var lp = String(v).split('|'), le = (ST.lembretes || []).filter(function (x) { return x.id === lp[0]; })[0]; if (le) modalLembrete(le, lp[1]); return; }
+    if (a === 'feitolemb') {
+      var fp = String(v).split('|'), lf = (ST.lembretes || []).filter(function (x) { return x.id === fp[0]; })[0];
+      if (lf) {
+        // visita frequente: marca só aquele dia; as próximas continuam
+        if (Number(lf.repetir) > 0 && fp[1]) salvarLemb(Object.assign({}, lf, { feitos: lstDias(lf.feitos).concat([fp[1]]) }));
+        else salvarLemb(Object.assign({}, lf, { feito: 1 }));
+        pintarRecs(); toast('Marcado como feito');
+      }
+      return;
+    }
     if (a === 'calmes') { R.cm += Number(v); if (R.cm < 0) { R.cm = 11; R.cy--; } if (R.cm > 11) { R.cm = 0; R.cy++; } pintarCalendario(); return; }
     if (a === 'filtro') { R.filtro = v; pintarRecs(); return; }
     if (a === 'nova') { R.W = novoW(R.faz); R.view = 'wiz'; pintarRecs(); topoRolagem(tR); return; }

@@ -139,6 +139,9 @@ export function garantir(env) {
 async function colunasCiclos(env) {
   for (const c of ['ciclos ADD COLUMN gmr REAL DEFAULT 0', "ciclos ADD COLUMN empresa TEXT DEFAULT ''", "plantio ADD COLUMN lanc TEXT DEFAULT ''", "plantio ADD COLUMN partes TEXT DEFAULT ''",
                    "lembretes_agro ADD COLUMN responsavel TEXT DEFAULT ''",
+                   // visitas frequentes: repete a cada N dias a partir de data (até "ate"); feitos/pular = listas JSON de dias
+                   'lembretes_agro ADD COLUMN repetir INTEGER DEFAULT 0', "lembretes_agro ADD COLUMN ate TEXT DEFAULT ''",
+                   "lembretes_agro ADD COLUMN feitos TEXT DEFAULT ''", "lembretes_agro ADD COLUMN pular TEXT DEFAULT ''",
                    // entrada do estoque em dólar: valor na moeda lançada e o dólar usado (valor continua em R$)
                    'estoque_agro ADD COLUMN moeda TEXT', 'estoque_agro ADD COLUMN valor_moeda REAL', 'estoque_agro ADD COLUMN cambio REAL']) {
     try { await env.DB.prepare('ALTER TABLE ' + c).run(); } catch (e) { /* já existe */ }
@@ -885,10 +888,21 @@ export async function rotasAgro(env, req, me, rota, url) {
     if (fid && !(await fazendaDoUsuario(env, me.id, fid))) return json({ erro: 'fazenda não encontrada' }, 404);
     const id = b.id ? txt(b.id, 60) : novoId('lb');
     const hora = /^\d{2}:\d{2}$/.test(String(b.hora || '')) ? b.hora : '';
-    await env.DB.prepare(`INSERT INTO lembretes_agro (id, usuario_id, fazenda_id, tipo, titulo, data, hora, obs, feito, responsavel) VALUES (?,?,?,?,?,?,?,?,?,?)
+    // visitas frequentes. Versão antiga do app (sem o campo repetir) não mexe na repetição nem marca a série inteira como feita
+    const temRep = Object.prototype.hasOwnProperty.call(b, 'repetir');
+    const rep = Math.min(365, Math.max(0, Math.round(Number(b.repetir) || 0)));
+    const dias = (v) => { let a = v; if (typeof a === 'string') { try { a = JSON.parse(a || '[]'); } catch (e) { a = []; } }
+      return JSON.stringify([...new Set((Array.isArray(a) ? a : []).map(dia).filter(Boolean))].sort().slice(-400)); };
+    const ate = rep ? dia(b.ate) : '';
+    await env.DB.prepare(`INSERT INTO lembretes_agro (id, usuario_id, fazenda_id, tipo, titulo, data, hora, obs, feito, responsavel, repetir, ate, feitos, pular) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
         ON CONFLICT(id) DO UPDATE SET fazenda_id = excluded.fazenda_id, tipo = excluded.tipo, titulo = excluded.titulo, data = excluded.data,
-          hora = excluded.hora, obs = excluded.obs, feito = excluded.feito, responsavel = excluded.responsavel WHERE lembretes_agro.usuario_id = excluded.usuario_id`)
-      .bind(id, me.id, fid, b.tipo === 'lembrete' ? 'lembrete' : 'visita', txt(b.titulo, 120), data, hora, txt(b.obs, 500), b.feito ? 1 : 0, txt(b.responsavel, 80)).run();
+          hora = excluded.hora, obs = excluded.obs, responsavel = excluded.responsavel,
+          feito = CASE WHEN ? = 0 AND lembretes_agro.repetir > 0 THEN lembretes_agro.feito ELSE excluded.feito END,
+          repetir = CASE WHEN ? = 1 THEN excluded.repetir ELSE lembretes_agro.repetir END, ate = CASE WHEN ? = 1 THEN excluded.ate ELSE lembretes_agro.ate END,
+          feitos = CASE WHEN ? = 1 THEN excluded.feitos ELSE lembretes_agro.feitos END, pular = CASE WHEN ? = 1 THEN excluded.pular ELSE lembretes_agro.pular END
+        WHERE lembretes_agro.usuario_id = excluded.usuario_id`)
+      .bind(id, me.id, fid, b.tipo === 'lembrete' ? 'lembrete' : 'visita', txt(b.titulo, 120), data, hora, txt(b.obs, 500), rep ? 0 : (b.feito ? 1 : 0), txt(b.responsavel, 80),
+        rep, ate, rep ? dias(b.feitos) : '', rep ? dias(b.pular) : '', temRep ? 1 : 0, temRep ? 1 : 0, temRep ? 1 : 0, temRep ? 1 : 0, temRep ? 1 : 0).run();
     return json({ ok: true, id });
   }
   if (rota === '/api/agro/lembrete/apagar' && req.method === 'POST') {
