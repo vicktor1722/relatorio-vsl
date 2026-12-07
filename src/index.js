@@ -8,7 +8,7 @@ import { avisosDeAtraso, ehPainelAvisos } from './avisos.js';
 import { listaRenomeios, renomearTalhoesPindaituba } from './renomeio.js';
 import { renomearTalhoesRS, statusRenomeioRS } from './renomeiors.js';
 import { trocarVitrineCP, statusVitrineCP } from './vitrinecp.js';
-import { previaParcelasCP, statusParcelasCP } from './parcelascp.js';
+import { aplicarParcelasCP, statusParcelasCP } from './parcelascp.js';
 import { apagarObservacaoAntiga, calibrarPontes1311 } from './limpeza.js';
 import { apagarComentario, apagarLeitor, comentar, compartilhou, contaTitular, contarNaoLidas, donosDe, criarComum, criarLeitor, editarComum, excluirComum, curtir, definirAdm, leitorDe, lerCorrecao, listarEquipe, listarLeitores, marcarLidas, notificacoes, salvarCorrecao, timeline, trocarSenhaLeitor } from './equipe.js';
 import { alertaAltaSoja, statusAlta } from './altasoja.js';
@@ -273,7 +273,7 @@ export default {
       ctx.waitUntil(garantirAgro(env).then(() => renomearTalhoesPindaituba(env)).catch((e) => console.log('renomeio de talhões:', e.message)));
       ctx.waitUntil(garantirAgro(env).then(() => renomearTalhoesRS(env)).catch((e) => console.log('renomeio RS:', e.message)));
       ctx.waitUntil(trocarVitrineCP(env).catch((e) => console.log('vitrine CP:', e.message)));   // novo desenho do VITRINE (CENTRO DE PESQUISA), uma vez só
-      ctx.waitUntil(previaParcelasCP(env).catch((e) => console.log('parcelas CP:', e.message)));   // prévia das divisões dos blocos (não muda nada)
+      ctx.waitUntil(trocarVitrineCP(env).then(() => aplicarParcelasCP(env)).catch((e) => console.log('parcelas CP:', e.message)));   // divisões (parcelas) dos blocos do CENTRO DE PESQUISA, uma vez só
       ctx.waitUntil(apagarObservacaoAntiga(env).catch((e) => console.log('limpeza da observação:', e.message)));
       ctx.waitUntil(calibrarPontes1311(env).catch((e) => console.log('calibração Pontes e Lacerda:', e.message))); }
 

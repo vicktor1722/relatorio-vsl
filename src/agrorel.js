@@ -8,7 +8,7 @@
    ============================================================ */
 
 import { dividirTalhao, haAplicada, partesDe, plantioPorDia } from './plantiodia.js';
-import { medidaPx, posicionarRotulos, textosRotulos } from './rotulos.js';
+import { medidaPx, posicionarRotulos, textosRotulos, parcelaDe, juntarParcela, rotulosGrupos } from './rotulos.js';
 
 const esc = (s) => String(s == null ? '' : s)
   .replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -253,7 +253,7 @@ function mapaVariedade(mapa, plantio, hoje) {
 
   let sv = '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Mapa da fazenda colorido por variedade">' +
     '<rect width="' + W + '" height="' + H + '" fill="#F1F4F2"/>';
-  const rot = [];
+  const rot = [], grpP = {};
   feats.forEach((f, fi) => {
     const nome = (f.properties && f.properties.nome) || '';
     const p = porTal[nome] || {};
@@ -277,9 +277,11 @@ function mapaVariedade(mapa, plantio, hoje) {
     } else sv += '<path class="mv" data-info="' + esc(info) + '" d="' + d + '" fill="' + cor(p.variedade) + '"/>';
     // nome do talhão dentro dele, com a letra do tamanho que cabe (ver rotulos.js)
     const vr = pts.length > 1 ? codVar(pts.slice().sort((a, b) => b.ha - a.ha)[0].variedade) + ' +' + (pts.length - 1) : p.variedade ? codVar(p.variedade) : '';
-    const md = medidaPx(f.geometry, px, py);
-    if (md && nome) rot.push(Object.assign(md, { l1: nome, l2: vr }));
+    const md = medidaPx(f.geometry, px, py), pq = parcelaDe(f);
+    if (md && pq) { juntarParcela(grpP, pq.de, md); rot.push(Object.assign(md, { l1: pq.n, l2: '', soCabe: true })); }
+    else if (md && nome) rot.push(Object.assign(md, { l1: nome, l2: vr }));
   });
+  rot.push(...rotulosGrupos(grpP));
   // talhão sem nome no desenho (pequeno demais ou encostado em outro): o toque mostra o nome e a variedade
   sv += textosRotulos(posicionarRotulos(rot, { W, H, max1: 26, min1: 13, r2: 0.8, min2: 11 }), { classe1: 'm1', classe2: 'm2', esc });
   sv += '</svg>';

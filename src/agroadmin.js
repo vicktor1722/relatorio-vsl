@@ -199,6 +199,9 @@ export const AGRO_CSS = `
 .mp-sat .leaflet-tooltip.mp-nome,.mp-ov .leaflet-tooltip.mp-nome{background:rgba(255,255,255,.88);border:0;box-shadow:none;font-weight:800;font-size:11px;color:#14301F;padding:1px 5px;border-radius:5px}
 .mp-sat .leaflet-tooltip.mp-nome:before,.mp-ov .leaflet-tooltip.mp-nome:before{display:none}
 .mp-sat.longe .leaflet-tooltip.mp-nome,.mp-ov .longe .leaflet-tooltip.mp-nome{display:none}
+.mp-sat .leaflet-tooltip.mp-parc,.mp-ov .leaflet-tooltip.mp-parc{font-size:10px;padding:0 3px;background:rgba(255,255,255,.8)}
+.mp-sat .leaflet-tooltip.mp-parc.mp-vert,.mp-ov .leaflet-tooltip.mp-parc.mp-vert{writing-mode:vertical-rl;padding:3px 0}
+.mp-sat .leaflet-tooltip.mp-bloco,.mp-ov .leaflet-tooltip.mp-bloco{background:#14301F;color:#fff}
 .mp-novo{margin:10px 0 4px}
 .mp-ov{position:fixed;inset:0;z-index:3000;background:#000}
 .mp-ov .mp-ov-mapa{position:absolute;inset:0}
@@ -1506,18 +1509,51 @@ ${EXPORTA_CHUVA_JS}
   }
   function camadaTalhoes(mapa, f, opc) {
     opc = opc || {};
-    var grupo = L.featureGroup().addTo(mapa);
+    var grupo = L.featureGroup().addTo(mapa), pqs = [], grpL = {};
     ((f && f.talhoes && f.talhoes.features) || []).forEach(function (ft) {
       if (!ft || !ft.geometry) return;
       var nome = String((ft.properties && ft.properties.nome) || ''), on = !opc.fraco && nome && nome === M.sel;
       var lay = L.geoJSON(ft, { style: { color: on ? '#FFD60A' : '#fff', weight: on ? 3 : 1.6, fillColor: on ? '#FFD60A' : '#2ECC71', fillOpacity: opc.fraco ? 0.08 : (on ? 0.35 : 0.16) }, interactive: !opc.fraco });
       lay.eachLayer(function (l) {
-        if (nome) l.bindTooltip(nome, { permanent: true, direction: 'center', className: 'mp-nome' });
+        var gpl = nome && grupoParcelas(ft.geometry);   // talhão em parcelas: o nome no meio do conjunto
+        var pq = parcelaDe(ft);   // parcela de bloco dividido: só o número, quando couber
+        if (gpl) grupo.addLayer(L.tooltip({ permanent: true, direction: 'center', className: 'mp-nome' }).setLatLng([gpl.y, gpl.x]).setContent(esc(nome)));
+        else if (pq) { l.bindTooltip(esc(pq.n), { permanent: true, direction: 'center', className: 'mp-nome mp-parc' }); pqs.push(l); var b = l.getBounds(); grpL[pq.de] = grpL[pq.de] ? grpL[pq.de].extend(b) : L.latLngBounds(b.getSouthWest(), b.getNorthEast()); }
+        else if (nome) l.bindTooltip(nome, { permanent: true, direction: 'center', className: 'mp-nome' });
         if (!opc.fraco) l.on('click', function () { cliqueMapas('mtal', nome); });
         grupo.addLayer(l);
       });
     });
+    var blocos = Object.keys(grpL).map(function (de) { var t = L.tooltip({ permanent: true, direction: 'center', className: 'mp-nome mp-bloco' }).setLatLng(grpL[de].getCenter()).setContent(esc(de)); grupo.addLayer(t); return t; });
+    if (pqs.length) numerosParcelas(mapa, pqs, blocos);
     return grupo;
+  }
+  // número de cada parcela só quando cabe nela na tela (deitado ou em pé); longe, fica só o nome do bloco
+  function numerosParcelas(mapa, pqs, blocos) {
+    var ver = function () {
+      pqs.forEach(function (l) {
+        var tt = l.getTooltip(), el = tt && tt.getElement(); if (!el) return;
+        var b = l.getBounds(), p1 = mapa.latLngToContainerPoint(b.getNorthWest()), p2 = mapa.latLngToContainerPoint(b.getSouthEast());
+        var w = Math.abs(p2.x - p1.x), h = Math.abs(p2.y - p1.y);
+        el.style.display = ''; el.classList.remove('mp-vert');
+        var ow = el.offsetWidth, oh = el.offsetHeight, deitado = w >= ow + 4 && h >= oh + 2, emPe = !deitado && h >= ow + 4 && w >= oh + 2;
+        if (emPe) el.classList.add('mp-vert');
+        el.style.display = deitado || emPe ? '' : 'none';
+        try { tt.update(); } catch (e) {}
+      });
+      // número que encosta no nome do bloco fica escondido
+      setTimeout(function () {
+        (blocos || []).forEach(function (bl) {
+          var be = bl.getElement && bl.getElement(), bx = be && (be.firstElementChild || be).getBoundingClientRect(); if (!bx || !bx.width) return;
+          pqs.forEach(function (l) {
+            var tt = l.getTooltip(), el = tt && tt.getElement(); if (!el || el.style.display === 'none') return;
+            var r = el.getBoundingClientRect();
+            if (r.left < bx.right && r.right > bx.left && r.top < bx.bottom && r.bottom > bx.top) el.style.display = 'none';
+          });
+        });
+      }, 0);
+    };
+    mapa.whenReady(ver); mapa.on('zoomend', ver);
   }
   function nomesConformeZoom(mapa, el) { var f = function () { el.classList.toggle('longe', mapa.getZoom() < 13); }; mapa.on('zoomend', f); f(); }
   function montarSat(f) {
@@ -2296,7 +2332,43 @@ ${EXPORTA_CHUVA_JS}
   }
 
   // maior parte do talhão no desenho: centro pela área, largura e altura da caixa e área (em unidades do mapa)
+  // talhão dividido em parcelas (3 ou mais partes juntas, que cobrem pelo menos 30% da caixa em volta delas):
+  // o nome vai no meio do conjunto. Partes espalhadas (mesmo nome em lugares diferentes) seguem como antes.
+  function grupoParcelas(g) {
+    var polys = !g || g.type !== 'MultiPolygon' ? [] : (g.coordinates || []);
+    if (polys.length < 3) return null;
+    var x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity, soma = 0;
+    polys.forEach(function (rings) {
+      var r = rings && rings[0]; if (!r || r.length < 3) return;
+      var a = 0;
+      for (var i = 0, j = r.length - 1; i < r.length; j = i++) {
+        a += r[j][0] * r[i][1] - r[i][0] * r[j][1];
+        if (r[i][0] < x0) x0 = r[i][0]; if (r[i][0] > x1) x1 = r[i][0]; if (r[i][1] < y0) y0 = r[i][1]; if (r[i][1] > y1) y1 = r[i][1];
+      }
+      soma += Math.abs(a / 2);
+    });
+    var caixa = (x1 - x0) * (y1 - y0);
+    if (!(caixa > 0) || soma < caixa * 0.3) return null;
+    return { x: (x0 + x1) / 2, y: (y0 + y1) / 2, a: soma, x0: x0, x1: x1, y0: y0, y1: y1 };
+  }
+  // talhão que é parcela de um bloco dividido (VITRINE-01…): número curto e nome do bloco
+  function parcelaDe(ft) { var p = ft && ft.properties; return p && p.parcela_de && p.parcela ? { de: String(p.parcela_de), n: String(p.parcela) } : null; }
+  function juntarGrupo(grp, de, g, px, py) {
+    var G = grp[de] || (grp[de] = { x0: Infinity, x1: -Infinity, y0: Infinity, y1: -Infinity });
+    (!g ? [] : g.type === 'Polygon' ? [g.coordinates] : (g.coordinates || [])).forEach(function (rings) {
+      ((rings && rings[0]) || []).forEach(function (q) { var x = px(q[0]), y = py(q[1]); G.x0 = Math.min(G.x0, x); G.x1 = Math.max(G.x1, x); G.y0 = Math.min(G.y0, y); G.y1 = Math.max(G.y1, y); });
+    });
+  }
+  // um nome por bloco dividido, no meio do conjunto (entra antes dos números por ser maior)
+  function rotulosGrupo(grp, rl) {
+    Object.keys(grp).forEach(function (de) {
+      var G = grp[de]; if (!(G.x1 > G.x0)) return;
+      rl.push({ x: (G.x0 + G.x1) / 2, y: (G.y0 + G.y1) / 2, bw: G.x1 - G.x0, bh: G.y1 - G.y0, a: (G.x1 - G.x0) * (G.y1 - G.y0) * 0.6, on: false, t: de, grupo: 1 });
+    });
+  }
   function medidaParte(g, px, py) {
+    var gp = grupoParcelas(g);
+    if (gp) { var gx0 = px(gp.x0), gx1 = px(gp.x1), gy0 = py(gp.y0), gy1 = py(gp.y1); return { x: px(gp.x), y: py(gp.y), bw: Math.abs(gx1 - gx0), bh: Math.abs(gy1 - gy0), a: Math.abs((gx1 - gx0) * (gy1 - gy0)) * 0.6 }; }
     var polys = !g ? [] : g.type === 'Polygon' ? [g.coordinates] : (g.coordinates || []), m = null;
     polys.forEach(function (rings) {
       var r = rings && rings[0]; if (!r || r.length < 3) return;
@@ -2347,7 +2419,7 @@ ${EXPORTA_CHUVA_JS}
     var px = function (l) { return (l - minX) / (maxX - minX) * Wd; }, py = function (l) { return H - (l - minY) / (maxY - minY) * H; };
     var z = zoomDe((f && f.id) || ''), zvw = Wd / z.k, zvh = H / z.k;
     z.x = Math.max(0, Math.min(Wd - zvw, z.x)); z.y = Math.max(0, Math.min(H - zvh, z.y));
-    var rl = [];
+    var rl = [], grp = {};
     var s = '<div class="ag-zw"><svg viewBox="' + z.x.toFixed(1) + ' ' + z.y.toFixed(1) + ' ' + zvw.toFixed(1) + ' ' + zvh.toFixed(1) + '" data-h="' + H + '" style="--zk:' + z.k.toFixed(2) + (z.k > 1 ? ';touch-action:none' : '') + '"><rect width="' + Wd + '" height="' + H + '" fill="#F1F4F2"/>', txt = '';
     feats.forEach(function (ft) {
       var nome = (ft.properties && ft.properties.nome) || '', on = sel.indexOf(nome) >= 0, d = '', cx = 0, cy = 0, n = 0;
@@ -2356,8 +2428,11 @@ ${EXPORTA_CHUVA_JS}
       });
       s += '<path class="ag-poly' + (on ? ' on' : '') + (feitos && feitos.indexOf(nome) >= 0 ? ' feito' : '') + '" data-a="' + (act || 'wtog') + '" data-v="' + esc(nome) + '" d="' + d + '"/>';
       var md = nome ? medidaParte(ft.geometry, px, py) : null;   // nome no centro da maior parte do talhão
-      if (md) rl.push({ x: md.x, y: md.y, bw: md.bw, bh: md.bh, a: md.a, on: on, t: (on ? '✔ ' : '') + nome });
+      var pq = parcelaDe(ft);   // parcela de um bloco dividido: só o número (o nome do bloco vai uma vez no meio)
+      if (pq) juntarGrupo(grp, pq.de, ft.geometry, px, py);
+      if (md) rl.push({ x: md.x, y: md.y, bw: md.bw, bh: md.bh, a: md.a, on: on, t: (on ? '✔ ' : '') + (pq ? pq.n : nome) });
     });
+    rotulosGrupo(grp, rl);
     // largura do mapa na tela ainda não existe (o desenho vai entrar agora): estima pela janela
     var vis = rotZoom(rl, z.k, { x: z.x, y: z.y, w: zvw, h: zvh }, Math.max(280, Math.min(window.innerWidth - 40, 900)) / zvw);
     rl.forEach(function (L, i) {

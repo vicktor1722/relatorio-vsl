@@ -1940,12 +1940,34 @@
   /* ---------------- zoom nos mapas de seleção: botões + / −, pinça e arrastar ---------------- */
   var ZW = 1000, MZ = { k: 1, x: 0, y: 0, id: '' }, zFeito = false, zGest = null, zSupr = 0;
   function zoomDe(id) { if (MZ.id !== id) MZ = { k: 1, x: 0, y: 0, id: id }; return MZ; }
+  // número da parcela: só aparece quando fica legível na tela (letra de 7 px ou mais)
+  function estPq(fs, escala, encosta) {
+    var f = escala > 0 ? Math.min(fs, 20 / escala) : fs;   // ampliando muito, a letra não passa de 20 px na tela
+    return 'font-size:' + f.toFixed(2) + 'px;stroke-width:' + (f * 0.16).toFixed(2) + 'px' + (encosta || fs * escala < 7 ? ';display:none' : '');
+  }
+  // número que encostaria no nome do bloco (letra do nome: a mesma conta do CSS de .ag-mapa text)
+  function pqEncosta(x, y, fs, n, dt, gps, k) {
+    var fg = 24 * (0.6 + 0.4 * k) / k, w = 0.62 * fs * n, h = fs * 1.1;
+    if (dt) { var t = w; w = h; h = t; }
+    return gps.some(function (g) { return Math.abs(g.x - x) * 2 < 0.62 * fg * g.n + fg * 0.4 + w && Math.abs(g.y - y) * 2 < fg * 1.2 + h; });
+  }
+  function zParcelas(svg) {
+    var ts = svg.querySelectorAll('text.pq'); if (!ts.length) return;
+    var vb = svg.viewBox.baseVal, lg = svg.getBoundingClientRect().width, e = vb && vb.width && lg ? lg / vb.width : 0;
+    if (!e) return;
+    var gps = [].map.call(svg.querySelectorAll('text.pb'), function (t) { return { x: Number(t.getAttribute('x')), y: Number(t.getAttribute('y')), n: t.textContent.length }; });
+    [].forEach.call(ts, function (t) {
+      var fs = Number(t.getAttribute('data-fs')) || 0;
+      t.setAttribute('style', estPq(fs, e, pqEncosta(Number(t.getAttribute('x')), Number(t.getAttribute('y')), fs, t.textContent.length, t.hasAttribute('data-dt'), gps, MZ.k)));
+    });
+  }
   function zAplica(svg) {
     var z = MZ, H = Number(svg.getAttribute('data-h')) || 600, vw = ZW / z.k, vh = H / z.k;
     z.x = Math.max(0, Math.min(ZW - vw, z.x)); z.y = Math.max(0, Math.min(H - vh, z.y));
     svg.setAttribute('viewBox', z.x.toFixed(1) + ' ' + z.y.toFixed(1) + ' ' + vw.toFixed(1) + ' ' + vh.toFixed(1));
     svg.style.setProperty('--zk', z.k.toFixed(2));
     svg.style.touchAction = z.k > 1 ? 'none' : 'pan-y';
+    zParcelas(svg);
   }
   // posição de um ponto da tela dentro da área visível do mapa (0 a 1) e escala em px por unidade
   function zPonto(svg, cx, cy) {
@@ -2025,7 +2047,27 @@
   }
 
   // ponto para escrever o nome do talhão: um só por talhão, mesmo em várias partes (no centro da maior parte).
+  // talhão dividido em parcelas (3 ou mais partes juntas, que cobrem pelo menos 30% da caixa em volta delas):
+  // o nome vai no meio do conjunto. Partes espalhadas (mesmo nome em lugares diferentes) seguem como antes.
+  function grupoParcelas(g) {
+    var polys = !g || g.type !== 'MultiPolygon' ? [] : (g.coordinates || []);
+    if (polys.length < 3) return null;
+    var x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity, soma = 0;
+    polys.forEach(function (rings) {
+      var r = rings && rings[0]; if (!r || r.length < 3) return;
+      var a = 0;
+      for (var i = 0, j = r.length - 1; i < r.length; j = i++) {
+        a += r[j][0] * r[i][1] - r[i][0] * r[j][1];
+        if (r[i][0] < x0) x0 = r[i][0]; if (r[i][0] > x1) x1 = r[i][0]; if (r[i][1] < y0) y0 = r[i][1]; if (r[i][1] > y1) y1 = r[i][1];
+      }
+      soma += Math.abs(a / 2);
+    });
+    var caixa = (x1 - x0) * (y1 - y0);
+    if (!(caixa > 0) || soma < caixa * 0.3) return null;
+    return { x: (x0 + x1) / 2, y: (y0 + y1) / 2, a: soma, x0: x0, x1: x1, y0: y0, y1: y1 };
+  }
   function rotulosParte(g) {
+    var gp = grupoParcelas(g); if (gp) return [{ x: gp.x, y: gp.y, a: gp.a }];
     var polys = !g ? [] : g.type === 'Polygon' ? [g.coordinates] : (g.coordinates || []), l = [];
     polys.forEach(function (rings) {
       var r = rings && rings[0]; if (!r || !r.length) return;
@@ -2047,6 +2089,7 @@
     var px = function (l) { return (l - minX) / (maxX - minX) * Wd; }, py = function (l) { return H - (l - minY) / (maxY - minY) * H; };
     var z = zoomDe((f && f.id) || ''), zvw = Wd / z.k, zvh = H / z.k;
     z.x = Math.max(0, Math.min(Wd - zvw, z.x)); z.y = Math.max(0, Math.min(H - zvh, z.y));
+    var grp = {}, pqs = [], escala = Math.max(280, Math.min(window.innerWidth - 40, 900)) / zvw;   // px da tela por unidade (estimado: o desenho ainda não entrou)
     var s = '<div class="ag-zw"><svg viewBox="' + z.x.toFixed(1) + ' ' + z.y.toFixed(1) + ' ' + zvw.toFixed(1) + ' ' + zvh.toFixed(1) + '" data-h="' + H + '" style="--zk:' + z.k.toFixed(2) + (z.k > 1 ? ';touch-action:none' : '') + '"><rect width="' + Wd + '" height="' + H + '" fill="#F1F4F2"/>', txt = '';
     feats.forEach(function (ft) {
       var nome = (ft.properties && ft.properties.nome) || '', on = sel.indexOf(nome) >= 0, d = '', cx = 0, cy = 0, n = 0;
@@ -2056,6 +2099,17 @@
       var cr = cores && cores[nome];
       s += '<path class="ag-poly' + (on ? ' on' : '') + (feitos && feitos.indexOf(nome) >= 0 ? ' feito' : '') + '" data-a="' + (act || 'wtog') + '" data-v="' + esc(nome) + '" d="' + d + '"' +
         (cores ? ' style="fill:' + (cr ? cr.fill : '#E3E8E5') + ';cursor:default"' : '') + '/>';
+      // parcela de bloco dividido: só o número, do tamanho da parcela (aparece ao ampliar); o nome do bloco vai uma vez no meio
+      var pr = ft.properties || {};
+      if (pr.parcela_de && pr.parcela) {
+        var G = grp[pr.parcela_de] || (grp[pr.parcela_de] = { x0: Infinity, x1: -Infinity, y0: Infinity, y1: -Infinity }), bx0 = Infinity, bx1 = -Infinity, by0 = Infinity, by1 = -Infinity;
+        each(ft, function (rings) { (rings[0] || []).forEach(function (q) { var x = px(q[0]), y = py(q[1]); bx0 = Math.min(bx0, x); bx1 = Math.max(bx1, x); by0 = Math.min(by0, y); by1 = Math.max(by1, y); }); });
+        G.x0 = Math.min(G.x0, bx0); G.x1 = Math.max(G.x1, bx1); G.y0 = Math.min(G.y0, by0); G.y1 = Math.max(G.y1, by1);
+        var tn = String(pr.parcela), dt = (bx1 - bx0) < (by1 - by0) * 0.7, lw = dt ? by1 - by0 : bx1 - bx0, lh = dt ? bx1 - bx0 : by1 - by0;
+        var fsP = Math.min(16, lw * 0.8 / (0.62 * tn.length), lh * 0.8), cxP = (bx0 + bx1) / 2, cyP = (by0 + by1) / 2;
+        if (fsP > 0.5) pqs.push({ x: cxP, y: cyP, fs: fsP, t: tn, dt: dt });
+        return;
+      }
       // o nome em cada parte do talhão (a informação extra só na maior parte)
       rotulosParte(ft.geometry).forEach(function (pt, ip) {
         var tx = px(pt.x).toFixed(0), ty = py(pt.y).toFixed(0);
@@ -2063,6 +2117,13 @@
           (cores && ip === 0 ? '<tspan x="' + tx + '" dy="26" style="font-size:21px">' + esc(cr ? cr.txt : '—') + '</tspan>' : '') + '</text>';
       });
     });
+    var gps = [];
+    Object.keys(grp).forEach(function (de) { var G = grp[de]; if (G.x1 > G.x0) gps.push({ x: (G.x0 + G.x1) / 2, y: (G.y0 + G.y1) / 2, n: de.length, t: de }); });
+    pqs.forEach(function (q) {
+      txt += '<text class="pq" data-fs="' + q.fs.toFixed(2) + '"' + (q.dt ? ' data-dt="1"' : '') + ' x="' + q.x.toFixed(1) + '" y="' + q.y.toFixed(1) + '" text-anchor="middle" dominant-baseline="central"' +
+        (q.dt ? ' transform="rotate(-90 ' + q.x.toFixed(1) + ' ' + q.y.toFixed(1) + ')"' : '') + ' style="' + estPq(q.fs, escala, pqEncosta(q.x, q.y, q.fs, q.t.length, q.dt, gps, z.k)) + '">' + esc(q.t) + '</text>';
+    });
+    gps.forEach(function (g) { txt += '<text class="pb" x="' + g.x.toFixed(0) + '" y="' + g.y.toFixed(0) + '" text-anchor="middle" dominant-baseline="central">' + esc(g.t) + '</text>'; });
     return s + txt + '</svg><div class="ag-zb"><button type="button" data-z="in" title="Ampliar">+</button><button type="button" data-z="out" title="Reduzir">−</button><button type="button" data-z="reset" title="Mapa inteiro">⤢</button></div></div>';
   }
 

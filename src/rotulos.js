@@ -5,8 +5,31 @@
    não é empurrado para longe (ficava fora do lugar): fica de fora do desenho (o toque no talhão mostra).
    ============================================================ */
 
+// talhão dividido em parcelas (3 ou mais partes juntas, que cobrem pelo menos 30% da caixa em volta delas):
+// o nome vai no meio do conjunto. Partes espalhadas (mesmo nome em lugares diferentes) seguem na maior parte.
+export function grupoParcelas(g) {
+  const polys = !g || g.type !== 'MultiPolygon' ? [] : (g.coordinates || []);
+  if (polys.length < 3) return null;
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity, soma = 0;
+  polys.forEach((rings) => {
+    const r = rings && rings[0];
+    if (!r || r.length < 3) return;
+    let a = 0;
+    for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
+      a += r[j][0] * r[i][1] - r[i][0] * r[j][1];
+      if (r[i][0] < x0) x0 = r[i][0]; if (r[i][0] > x1) x1 = r[i][0]; if (r[i][1] < y0) y0 = r[i][1]; if (r[i][1] > y1) y1 = r[i][1];
+    }
+    soma += Math.abs(a / 2);
+  });
+  const caixa = (x1 - x0) * (y1 - y0);
+  if (!(caixa > 0) || soma < caixa * 0.3) return null;
+  return { x: (x0 + x1) / 2, y: (y0 + y1) / 2, a: soma, anel: [[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]] };
+}
+
 // maior parte do talhão (anel externo) e o centro dela pela área
 export function parteMaior(g) {
+  const gp = grupoParcelas(g);
+  if (gp) return gp;
   const polys = !g ? [] : g.type === 'Polygon' ? [g.coordinates] : g.type === 'MultiPolygon' ? (g.coordinates || []) : [];
   let melhor = null;
   polys.forEach((rings) => {
@@ -40,7 +63,21 @@ export function medidaPx(g, px, py) {
   return { x: px(m.x), y: py(m.y), bw: x1 - x0, bh: y1 - y0, a: Math.abs(a / 2) };
 }
 
-/* lista: [{ x, y, bw, bh, a, l1, l2 }] (l2 = segunda linha opcional, menor)
+// talhão que é parcela de um bloco dividido (VITRINE-01, B4-12…): no desenho vai só o número, quando couber,
+// e o nome do bloco uma vez no meio do conjunto. grp junta a caixa de cada bloco.
+export function parcelaDe(f) { const p = f && f.properties; return p && p.parcela_de && p.parcela ? { de: String(p.parcela_de), n: String(p.parcela) } : null; }
+export function juntarParcela(grp, de, md) {
+  const G = grp[de] || (grp[de] = { x0: Infinity, x1: -Infinity, y0: Infinity, y1: -Infinity });
+  G.x0 = Math.min(G.x0, md.x - md.bw / 2); G.x1 = Math.max(G.x1, md.x + md.bw / 2); G.y0 = Math.min(G.y0, md.y - md.bh / 2); G.y1 = Math.max(G.y1, md.y + md.bh / 2);
+}
+export function rotulosGrupos(grp) {
+  return Object.keys(grp).filter((de) => grp[de].x1 > grp[de].x0).map((de) => {
+    const G = grp[de], bw = G.x1 - G.x0, bh = G.y1 - G.y0;
+    return { x: (G.x0 + G.x1) / 2, y: (G.y0 + G.y1) / 2, bw, bh: Math.max(bh, 30), a: bw * bh * 10, l1: de, l2: '' };
+  });
+}
+
+/* lista: [{ x, y, bw, bh, a, l1, l2 }] (l2 = segunda linha opcional, menor; soCabe = não entra com a letra mínima)
    op: { W, H, max1, min1, r2, min2, larg }
    devolve só os que cabem: [{ x, y, l1, l2, fs1, fs2, y1, y2 }] (y1/y2 = linha de base de cada linha) */
 export function posicionarRotulos(lista, op) {
@@ -52,6 +89,7 @@ export function posicionarRotulos(lista, op) {
     // letra que cabe na largura (90%) e na altura do talhão
     let fs = Math.min(o.max1, (L.bw * 0.9) / (o.larg * n1), L.bh * 0.5);
     const cabe = fs >= o.min1;
+    if (!cabe && L.soCabe) return;
     if (!cabe) fs = o.min1;   // talhão pequeno: letra mínima, só se não encostar em nenhum outro
     let fs2 = 0;
     if (L.l2 && cabe) {
