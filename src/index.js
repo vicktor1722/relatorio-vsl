@@ -354,31 +354,6 @@ export default {
       if (rota === '/api/status/calib') { const { results: cs } = await env.DB.prepare("SELECT chave, valor FROM config WHERE chave IN ('calib:pontes-1311','calib:comodoro-1311')").all().catch(() => ({ results: [] })); const o = {}; (cs || []).forEach((c) => { o[c.chave] = JSON.parse(c.valor); }); return json(Object.keys(o).length ? o : { pendente: true }); }
       if (rota === '/api/status/limpeza') { const c = await env.DB.prepare("SELECT valor FROM config WHERE chave = 'limpeza:protocolos-1211'").first().catch(() => null); return json(c ? JSON.parse(c.valor) : { pendente: true }); }
       // consulta temporária (protegida por chave), só leitura: plantio da La Gloria (conferir a % plantada)
-      // TEMPORÁRIO: passa 4 fotos de um relatório para o T 05 (pedido do administrador); GET só confere, POST corrige; sai logo depois de usar
-      if (rota === '/api/status/fix-t05') {
-        const k = String(url.searchParams.get('k') || '');
-        const hx = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(k)))).map((b) => b.toString(16).padStart(2, '0')).join('');
-        if (hx !== 'f2a96f93c6f6dbe028c074d876415f18ebd49b0cd9d7d4fe621afb0e367bb883') return json({ erro: 'não encontrado' }, 404);
-        const rid = 'rmwtcwasda54his', ids = ['mwtg79p2ig3msd', 'mwtg91vfbaf6iw', 'mwtgb7hnjo2der', 'mwtgbpd996b4ch'], alvo = 'T 05';
-        const rel = await env.DB.prepare('SELECT talhoes FROM relatorios WHERE id = ?').bind(rid).first();
-        const fs = ((rel && rel.talhoes && JSON.parse(rel.talhoes)) || {}).features || [];
-        const ft = fs.filter((f) => (f.properties || {}).nome === alvo);
-        if (!ft.length) return json({ erro: 'talhão não está no mapa do relatório' }, 400);
-        const tid = (ft[0].properties || {}).id != null ? String(ft[0].properties.id) : null;
-        const dentro = (x, y, anel) => { let c = false; for (let i = 0, j = anel.length - 1; i < anel.length; j = i++) { const xi = anel[i][0], yi = anel[i][1], xj = anel[j][0], yj = anel[j][1]; if (((yi > y) !== (yj > y)) && (x < (xj - xi) * (y - yi) / ((yj - yi) || 1e-12) + xi)) c = !c; } return c; };
-        const noAlvo = (lon, lat) => ft.some((f) => { const g = f.geometry || {}; const ps = g.type === 'Polygon' ? [g.coordinates] : g.type === 'MultiPolygon' ? g.coordinates : []; return ps.some((rs) => rs && rs[0] && dentro(lon, lat, rs[0])); });
-        const its = [];
-        for (const id of ids) { const it = await env.DB.prepare('SELECT id, tipo, talhao, talhao_id, lat, lon, precisao_m FROM itens WHERE id = ? AND relatorio_id = ?').bind(id, rid).first(); if (it) its.push(Object.assign(it, { dentro_t05: it.lat != null && noAlvo(it.lon, it.lat) })); }
-        if (req.method !== 'POST') return json({ ok: true, talhao_id: tid, itens: its });
-        const feitos = [];
-        for (const it of its) {
-          if (it.talhao) continue;   // só as que estão sem talhão
-          await env.DB.prepare('UPDATE itens SET talhao = ?, talhao_id = ? WHERE id = ? AND relatorio_id = ? AND (talhao IS NULL OR talhao = \'\')').bind(alvo, tid, it.id, rid).run();
-          feitos.push(it.id);
-        }
-        await mudouDados(env).catch(() => {});
-        return json({ ok: true, corrigidos: feitos });
-      }
       if (rota === '/api/status/renomeio-rs') return json(await statusRenomeioRS(env));
       if (rota === '/api/status/renomeio') { const c = await env.DB.prepare("SELECT valor FROM config WHERE chave = 'renomeio:pindaituba-127'").first().catch(() => null); return json(c ? JSON.parse(c.valor) : { feito: false }); }
       // diagnóstico só de tamanhos (sem nomes nem conteúdo): ajuda a achar dado grande que estoura o processamento
