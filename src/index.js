@@ -1143,7 +1143,13 @@ export default {
   // crons (wrangler.toml): 5h00 de MT o aviso do operador; 5h40 o do consultor; 4h30 a chuva dos próximos 15 dias; a cada 15 min o aviso 2 h antes das visitas
   async scheduled(evento, env, ctx) {
     if (evento.cron === '30 8 * * *') { ctx.waitUntil(atualizarChuva(env).then(() => limparPdfs(env)).catch(() => {})); return; }
-    if (evento.cron === '*/15 * * * *') { ctx.waitUntil(avisarPertoDaHora(env).then(() => preencherResumos(env, 400000)).catch(() => {})); ctx.waitUntil(calibrarPontes1311(env).catch(() => {})); ctx.waitUntil(alertaAltaSoja(env).catch((e) => console.log('alerta de alta:', e.message))); return; }   // visitas e lembretes: aviso 2 h antes da hora marcada   // todo dia 4h30 de MT: chuva dos próximos 15 dias
+    // a cada 5 min: nos minutos :00/:15/:30/:45 as visitas e lembretes; nos outros, só a soja (execução própria:
+    // o envio para os celulares não divide o limite de requisições com as outras tarefas)
+    if (evento.cron === '*/5 * * * *' || evento.cron === '*/15 * * * *') {
+      const min = new Date(evento.scheduledTime || Date.now()).getUTCMinutes();
+      if (evento.cron === '*/5 * * * *' && min % 15 !== 0) { ctx.waitUntil(alertaAltaSoja(env).catch((e) => console.log('alerta de alta:', e.message))); return; }
+      ctx.waitUntil(avisarPertoDaHora(env).then(() => preencherResumos(env, 400000)).catch(() => {})); ctx.waitUntil(calibrarPontes1311(env).catch(() => {})); return;
+    }   // visitas e lembretes: aviso 2 h antes da hora marcada   // todo dia 4h30 de MT: chuva dos próximos 15 dias
     ctx.waitUntil(avisarAplicacoes(env, evento.cron === '0 9 * * *' ? 'operador' : 'consultor'));
     if (evento.cron === '0 9 * * *') ctx.waitUntil(avisosDeAtraso(env));   // 5h00 MT: atrasadas no sininho do dono/gerente
   }
