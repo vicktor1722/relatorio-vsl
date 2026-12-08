@@ -163,7 +163,7 @@ async function enviar(env, pontos, montar, res, forcar) {
   const conta = (tipo) => { res.enviados[tipo] = (res.enviados[tipo] || 0) + 1; };
   // contagens para conferir quem ficou de fora (sem nomes)
   const dg = res.diag = { fazendas: (fzs || []).length, fazendas_com_regiao: Object.keys(regiaoDe).length, regioes: pontos.length,
-    portal: { acessos: 0, com_regiao: 0, com_celular: 0 }, app: { contas: 0, com_regiao: 0 }, painel: { contas: 0, com_regiao: 0, com_celular: 0 } };
+    portal: { acessos: 0, com_regiao: 0, com_celular: 0 }, app: { contas: 0, com_regiao: 0 }, painel: { contas: 0, com_regiao: 0, com_celular: 0 }, falhas: {} };
   // regiões das fazendas de umas contas, com os nomes das fazendas de cada região
   const regioesDe = (donos) => {
     const porReg = new Map();
@@ -181,8 +181,8 @@ async function enviar(env, pontos, montar, res, forcar) {
       dg.portal.com_regiao++; if (temCelular.has('portal:' + a.id)) dg.portal.com_celular++;
       const para = 'portal:' + a.id, msg = Object.assign({}, montar(regs, null), { url: '/portal?avisos=1' });
       if (forcar) (res.previa = res.previa || []).push(Object.assign({ para: 'portal' }, msg));
-      if (await avisar(env, para, 'soja', msg, temCelular.has(para))) conta('portal');
-    } catch (e) { /* um acesso com problema não segura os outros */ }
+      if (await avisar(env, para, 'soja', msg, temCelular.has(para), dg.falhas)) conta('portal');
+    } catch (e) { const k = 'erro: ' + String((e && e.message) || e).slice(0, 80); dg.falhas[k] = (dg.falhas[k] || 0) + 1; }
   }
   // 2) consultor (app de campo, com o aviso ligado): as regiões das fazendas da conta e da equipe
   //    (as mesmas que ele vê no app: o usuário comum trabalha com as fazendas do Adm)
@@ -195,8 +195,8 @@ async function enviar(env, pontos, montar, res, forcar) {
       dg.app.com_regiao++;
       const msg = Object.assign({}, montar([...porReg.keys()], porReg), { url: '/' });
       if (forcar) (res.previa = res.previa || []).push(Object.assign({ para: 'consultor' }, msg));
-      if (await enviarParaConta(env, uid, msg)) conta('consultor');
-    } catch (e) { /* segue */ }
+      if (await enviarParaConta(env, uid, msg, dg.falhas)) conta('consultor');
+    } catch (e) { const k = 'erro: ' + String((e && e.message) || e).slice(0, 80); dg.falhas[k] = (dg.falhas[k] || 0) + 1; }
   }
   // 3) painel (todas as contas: administrador, Adm de equipe e usuário comum; não o acesso só à Timeline):
   //    regiões das fazendas da conta e da equipe; histórico + celular (app do painel)
@@ -210,12 +210,19 @@ async function enviar(env, pontos, montar, res, forcar) {
       dg.painel.com_regiao++; if (temCelular.has('painel:' + uid)) dg.painel.com_celular++;
       const para = 'painel:' + uid, msg = Object.assign({}, montar([...porReg.keys()], porReg), { url: '/admin?avisos=1' });
       if (forcar) (res.previa = res.previa || []).push(Object.assign({ para: 'painel' }, msg));
-      if (await avisar(env, para, 'soja', msg, temCelular.has(para))) conta('painel');
-    } catch (e) { /* segue */ }
+      if (await avisar(env, para, 'soja', msg, temCelular.has(para), dg.falhas)) conta('painel');
+    } catch (e) { const k = 'erro: ' + String((e && e.message) || e).slice(0, 80); dg.falhas[k] = (dg.falhas[k] || 0) + 1; }
   }
 }
 
 export async function statusAlta(env) {
   const e = await ler(env);
-  return { resumo: e.resultado || { pendente: true }, alerta_futuro: e.alerta_status || { pendente: true }, ultimo_alerta: e.alerta_fut || null };
+  // aparelhos com aviso ligado, por tipo, e quando receberam pela última vez (só contagens e datas)
+  let push = null;
+  try {
+    const { results } = await env.DB.prepare("SELECT CASE WHEN usuario_id LIKE 'portal:%' THEN 'portal' WHEN usuario_id LIKE 'painel:%' THEN 'painel' ELSE 'app' END AS tipo, COUNT(*) AS aparelhos, MAX(ultimo_envio) AS ultimo_envio, SUM(CASE WHEN ultimo_envio >= ? THEN 1 ELSE 0 END) AS receberam_48h, MAX(criado_em) AS ultimo_cadastro FROM push_assinaturas GROUP BY tipo")
+      .bind(new Date(Date.now() - 48 * 3600e3).toISOString()).all();
+    push = results || [];
+  } catch (x) { push = { erro: String(x.message || x).slice(0, 80) }; }
+  return { resumo: e.resultado || { pendente: true }, alerta_futuro: e.alerta_status || { pendente: true }, ultimo_alerta: e.alerta_fut || null, push };
 }
