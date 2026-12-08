@@ -357,7 +357,7 @@
     (o.pontos || []).forEach(function (p) {
       if (p.lat == null) return;
       s += '<circle cx="' + px(p.lon).toFixed(1) + '" cy="' + py(p.lat).toFixed(1) +
-        '" r="8" fill="' + (p.cor || '#D93025') + '" stroke="#fff" stroke-width="2.5"/>';
+        '" r="' + (p.r || 8) + '" fill="' + (p.cor || '#D93025') + '" stroke="#fff" stroke-width="' + (p.r > 8 ? 3 : 2.5) + '"/>';
     });
     s += '</svg>';
     return s;

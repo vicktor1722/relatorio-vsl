@@ -2092,42 +2092,10 @@
       wrap.innerHTML = '<div class="aviso">Importe um KML para ver o mapa.</div>';
       $('#legendaTalhoes').innerHTML = ''; $('#resumoTalhoes').innerHTML = ''; return;
     }
-    const gj = st.rel.talhoes;
-    const b = Geo.bounds(gj);
-    const pad = 0.02;
-    const dx = (b.maxX - b.minX) || 0.001, dy = (b.maxY - b.minY) || 0.001;
-    const minX = b.minX - dx * pad, maxX = b.maxX + dx * pad;
-    const minY = b.minY - dy * pad, maxY = b.maxY + dy * pad;
-    const W = 1000, H = Math.round(W * ((maxY - minY) / (maxX - minX)) * Math.cos(((minY + maxY) / 2) * Math.PI / 180));
-    const px = function (lon) { return (lon - minX) / (maxX - minX) * W; };
-    const py = function (lat) { return H - (lat - minY) / (maxY - minY) * H; };
-
-    let svg = '<svg viewBox="0 0 ' + W + ' ' + (H || 600) + '" xmlns="http://www.w3.org/2000/svg">';
-    gj.features.forEach(function (f, i) {
-      const g = f.geometry;
-      const polys = g.type === 'Polygon' ? [g.coordinates] : g.coordinates;
-      polys.forEach(function (rings) {
-        const d = rings.map(function (ring) {
-          return 'M' + ring.map(function (p) { return px(p[0]).toFixed(1) + ',' + py(p[1]).toFixed(1); }).join('L') + 'Z';
-        }).join(' ');
-        svg += '<path d="' + d + '" fill="rgba(27,122,67,.14)" stroke="#1B7A43" stroke-width="2.5"/>';
-      });
-      const c = centroide(f.geometry);
-      svg += '<text x="' + px(c[0]).toFixed(1) + '" y="' + py(c[1]).toFixed(1) +
-        '" font-size="20" fill="#146034" text-anchor="middle" font-family="sans-serif" font-weight="600">' +
-        esc(f.properties.nome) + '</text>';
-    });
-    st.itens.forEach(function (it) {
-      if (!it.lat) return;
-      const cor = it.tipo === 'video' ? '#D93025' : '#1B7A43';
-      svg += '<circle cx="' + px(it.lon).toFixed(1) + '" cy="' + py(it.lat).toFixed(1) +
-        '" r="7" fill="' + cor + '" stroke="#fff" stroke-width="2.5"/>';
-    });
-    if (st.pos) {
-      svg += '<circle cx="' + px(st.pos.lon).toFixed(1) + '" cy="' + py(st.pos.lat).toFixed(1) +
-        '" r="10" fill="#2196F3" stroke="#fff" stroke-width="3"/>';
-    }
-    svg += '</svg>';
+    // mesmo desenho do relatório: nome de cada talhão; bloco dividido em faixas mostra o número da faixa e o nome do bloco uma vez
+    const pontos = st.itens.filter(function (it) { return it.lat; }).map(function (it) { return { lat: it.lat, lon: it.lon, cor: it.tipo === 'video' ? '#D93025' : '#1B7A43', r: 7 }; });
+    if (st.pos) pontos.push({ lat: st.pos.lat, lon: st.pos.lon, cor: '#2196F3', r: 10 });
+    const svg = Geo.svgTalhoes(st.rel.talhoes, { pontos: pontos });
     wrap.innerHTML = svg;
 
     $('#legendaTalhoes').innerHTML = '<span>🟢 foto</span><span>🔴 vídeo</span><span>🔵 você</span>';
