@@ -490,8 +490,9 @@ export default {
               'Este link não existe ou alguma das visitas ainda não foi finalizada pelo técnico.'), 404);
           }
           await nomesAtuais(env, rels);   // nome da fazenda e do produtor como estão hoje no cadastro
-          const { results: todos } = await env.DB.prepare(
+          const { results: todos0 } = await env.DB.prepare(
             `SELECT * FROM itens WHERE relatorio_id IN (${marcas}) ORDER BY capturado_em ASC`).bind(...ids).all();
+          const todos = (todos0 || []).filter((i) => !Number(i.oculto));   // foto/vídeo ocultado na correção não vai para o cliente
           if (querTraduzir) {
             const agT = await dadosParaRelatorio(env, rels[0]).catch(() => null);
             return json(await traduzirRelatorio(env, [juntarRelatorios(rels), ...rels], todos || [], url.searchParams.get('lang'), textosAgro(agT ? blocosAgro(agT, { semAplicadas: true }) : null)));
@@ -510,8 +511,9 @@ export default {
         if (!rel) return html(paginaSimples('Relatório não disponível',
           'Este link não existe ou o relatório ainda não foi finalizado pelo técnico.'), 404);
         await nomesAtuais(env, [rel]);   // nome da fazenda e do produtor como estão hoje no cadastro
-        const { results } = await env.DB.prepare(
+        const { results: results0 } = await env.DB.prepare(
           'SELECT * FROM itens WHERE relatorio_id = ? ORDER BY capturado_em ASC').bind(id).all();
+        const results = (results0 || []).filter((i) => !Number(i.oculto));   // foto/vídeo ocultado na correção não vai para o cliente
         if (querTraduzir) {
           const agT = await dadosParaRelatorio(env, rel).catch(() => null);
           return json(await traduzirRelatorio(env, [rel], results || [], url.searchParams.get('lang'), textosAgro(agT ? blocosAgro(agT, { semAplicadas: true }) : null)));

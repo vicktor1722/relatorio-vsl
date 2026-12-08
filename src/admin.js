@@ -914,6 +914,8 @@ td.acoes button{cursor:pointer;border:1px solid var(--linha);margin-bottom:3px}
 .corr-it .vd{width:70px;height:70px;border-radius:10px;background:#222;color:#fff;display:grid;place-items:center;flex:none;font-size:22px}
 .corr-it textarea,.corr textarea{width:100%;font:inherit;font-size:14px;border:1px solid #CFD8D3;border-radius:10px;padding:8px;resize:vertical;min-height:58px}
 .corr-it small{display:block;color:var(--fraco);font-size:11.5px;margin-bottom:3px}
+.corr-fx{position:relative;flex:none;align-self:flex-start}.corr-olho{position:absolute;right:-7px;bottom:-7px;width:32px;height:32px;border-radius:50%;border:1px solid #CFD8D3;background:#fff;color:#1B7A43;display:grid;place-items:center;padding:0;cursor:pointer;box-shadow:0 1px 3px rgba(0,0,0,.15)}
+.corr-it.oc img,.corr-it.oc .vd{opacity:.3;filter:grayscale(1)}.corr-it.oc .corr-olho{background:#C0392B;border-color:#C0392B;color:#fff}.corr-octxt{display:none;color:#C0392B}.corr-it.oc .corr-octxt{display:inline}
 .sino{position:relative;font-size:19px;line-height:1;padding:6px 10px !important}
 .sino b{position:absolute;top:-4px;right:-4px;background:#E53935;color:#fff;font-size:11px;border-radius:10px;padding:1px 6px;font-weight:800;line-height:16px}
 .post .vis{padding:9px 12px 8px;font-size:13.5px;color:#1B7A43;border-top:1px solid #EEF2EF}.post .vis b{font-weight:700}
@@ -2446,6 +2448,11 @@ ${AGRO_CSS}
   $('#feedMais').onclick = function () { carregarFeed(false); };
 
   /* ---------- Corrigir legendas e observações gerais (autor, Adm da equipe e administrador) ---------- */
+  // olho da correção: aberto = aparece no relatório; riscado = oculto
+  function olhoSvg(aberto) {
+    return '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>' +
+      (aberto ? '' : '<line x1="3" y1="3" x2="21" y2="21"/>') + '</svg>';
+  }
   async function abrirCorrecao(id) {
     var m = modalBase(true); m.cx.classList.add('corr');
     m.cx.innerHTML = '<p class="peq">Carregando…</p>';
@@ -2455,24 +2462,34 @@ ${AGRO_CSS}
     var hora = function (h) { var d = new Date(h); return isNaN(d) ? '' : d.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }); };
     m.cx.innerHTML = '<h2 style="margin:0 0 2px">✏️ Corrigir relatório · ' + esc(R.fazenda || '') + '</h2>' +
       '<p class="peq" style="margin:0 0 10px">' + dataBR(R.data) + ' · ' + esc(R.autor || '') + ' · ' + (R.status === 'publicado' ? 'publicado' : 'em aberto') + '</p>' +
-      '<div class="aviso-box" style="background:#FFF7E0;border:1px solid #F1D98A;color:#6B5200;border-radius:10px;padding:8px 10px;font-size:12.5px;margin-bottom:10px">As correções aparecem no link do cliente na hora. Fotos e vídeos não mudam, só os textos. No celular de quem fez o relatório a conversa continua com o texto antigo.</div>' +
+      '<div class="aviso-box" style="background:#FFF7E0;border:1px solid #F1D98A;color:#6B5200;border-radius:10px;padding:8px 10px;font-size:12.5px;margin-bottom:10px">As correções aparecem no link do cliente na hora. Toque no olho de uma foto ou vídeo para ocultar do relatório (toque de novo para mostrar). No celular de quem fez o relatório a conversa continua com o texto antigo.</div>' +
       ((R.observacoes || textos.length) ? '<h3 style="margin:10px 0 6px;font-size:15px">Observações gerais</h3>' : '') +
       (R.observacoes ? '<textarea data-obs="1" rows="3">' + esc(R.observacoes) + '</textarea>' : '') +
       textos.map(function (t) { return '<div style="margin-top:8px"><small class="peq">' + hora(t.hora) + '</small><textarea data-it="' + esc(t.id) + '" rows="4">' + esc(t.legenda) + '</textarea></div>'; }).join('') +
       (midias.length ? '<h3 style="margin:16px 0 4px;font-size:15px">Legendas das fotos e vídeos</h3>' : '') +
       midias.map(function (i) {
-        return '<div class="corr-it">' + (i.tipo === 'foto' && i.src ? '<img src="' + esc(i.src) + '?capa=1" loading="lazy" alt="">' : '<div class="vd">' + (i.tipo === 'video' ? '▶' : '🎤') + '</div>') +
-          '<div style="flex:1;min-width:0"><small>' + esc(i.talhao || 'sem talhão') + ' · ' + hora(i.hora) + '</small><textarea data-it="' + esc(i.id) + '" rows="2">' + esc(i.legenda) + '</textarea></div></div>';
+        return '<div class="corr-it' + (i.oculto ? ' oc' : '') + '" data-ci="' + esc(i.id) + '"><div class="corr-fx">' + (i.tipo === 'foto' && i.src ? '<img src="' + esc(i.src) + '?capa=1" loading="lazy" alt="">' : '<div class="vd">' + (i.tipo === 'video' ? '▶' : '🎤') + '</div>') +
+          '<button type="button" class="corr-olho" data-olho="1" aria-label="Ocultar ou mostrar no relatório">' + olhoSvg(!i.oculto) + '</button></div>' +
+          '<div style="flex:1;min-width:0"><small>' + esc(i.talhao || 'sem talhão') + ' · ' + hora(i.hora) + '<b class="corr-octxt"> · oculta no relatório</b></small><textarea data-it="' + esc(i.id) + '" rows="2">' + esc(i.legenda) + '</textarea></div></div>';
       }).join('') +
       '<div id="crMsg" style="margin-top:8px"></div><button class="btn" id="crOk" style="margin-top:6px">Salvar correções</button><button class="btn sec" id="crNao" style="margin-top:8px">Cancelar</button>';
     m.cx.querySelector('#crNao').onclick = m.sair;
+    m.cx.querySelectorAll('[data-olho]').forEach(function (bo) {
+      bo.onclick = function () { var d = bo.closest('.corr-it'); d.classList.toggle('oc'); bo.innerHTML = olhoSvg(!d.classList.contains('oc')); };
+    });
     m.cx.querySelector('#crOk').onclick = async function () {
-      var b = this, corpo = { id: R.id, itens: [] }, obs = m.cx.querySelector('[data-obs]');
+      var b = this, corpo = { id: R.id, itens: [] }, obs = m.cx.querySelector('[data-obs]'), mud = {};
       if (obs) corpo.observacoes = obs.value;
+      var origDe = function (id) { return C.itens.filter(function (i) { return i.id === id; })[0]; };
       m.cx.querySelectorAll('[data-it]').forEach(function (t) {
-        var orig = C.itens.filter(function (i) { return i.id === t.dataset.it; })[0];
-        if (orig && orig.legenda !== t.value) corpo.itens.push({ id: t.dataset.it, legenda: t.value });
+        var orig = origDe(t.dataset.it);
+        if (orig && orig.legenda !== t.value) (mud[t.dataset.it] = mud[t.dataset.it] || { id: t.dataset.it }).legenda = t.value;
       });
+      m.cx.querySelectorAll('[data-ci]').forEach(function (d) {
+        var orig = origDe(d.dataset.ci), oc = d.classList.contains('oc') ? 1 : 0;
+        if (orig && (orig.oculto ? 1 : 0) !== oc) (mud[d.dataset.ci] = mud[d.dataset.ci] || { id: d.dataset.ci }).oculto = oc;
+      });
+      Object.keys(mud).forEach(function (k) { corpo.itens.push(mud[k]); });
       b.disabled = true;
       try {
         await api('/api/admin/corrigir', corpo); m.sair();

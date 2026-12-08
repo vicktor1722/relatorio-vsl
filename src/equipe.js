@@ -241,8 +241,9 @@ export async function timeline(env, me, adm, antes) {
      ORDER BY chave DESC LIMIT 8`).bind(corte, ...ids).all();
   const lista = rels || [];
   if (!lista.length) return { ok: true, posts: [], mais: null };
+  await garantirOculto(env);
   const { results: its } = await env.DB.prepare(`SELECT id, relatorio_id, tipo, legenda, midia, talhao, capturado_em, pos FROM itens
-     WHERE relatorio_id IN (${marcas(lista)}) AND ((tipo IN ('foto','video') AND midia IS NOT NULL) OR tipo = 'texto')`).bind(...lista.map((r) => r.id)).all();
+     WHERE relatorio_id IN (${marcas(lista)}) AND ((tipo IN ('foto','video') AND midia IS NOT NULL) OR tipo = 'texto') AND COALESCE(oculto, 0) = 0`).bind(...lista.map((r) => r.id)).all();
   const ord = (x) => { const p = Number(x.pos); return p > 1e11 ? p : (Date.parse(x.capturado_em) || 0); };
   const porRel = {};
   (its || []).sort((a, b) => ord(a) - ord(b)).forEach((i) => { (porRel[i.relatorio_id] = porRel[i.relatorio_id] || []).push(i); });
@@ -268,18 +269,27 @@ export async function timeline(env, me, adm, antes) {
 }
 
 /* ---------- corrigir legendas e observações gerais (relatório já sincronizado) ---------- */
+// coluna "oculto" dos registros: foto/vídeo escondido do relatório do cliente (continua guardado; o olho da correção mostra de novo)
+let ocultoOk = false;
+export async function garantirOculto(env) {
+  if (ocultoOk) return;
+  try { await env.DB.prepare('ALTER TABLE itens ADD COLUMN oculto INTEGER DEFAULT 0').run(); } catch (e) { /* já existe */ }
+  ocultoOk = true;
+}
 export async function lerCorrecao(env, me, adm, id) {
+  await garantirOculto(env);
   const r = await env.DB.prepare('SELECT r.id, r.usuario_id, r.fazenda, r.servico, r.status, r.data_inicio, r.observacoes, u.nome AS autor, u.email AS autor_email FROM relatorios r LEFT JOIN usuarios u ON u.id = r.usuario_id WHERE r.id = ?').bind(id).first();
   if (!r) throw new Error('relatório não encontrado');
   if (!(await podeCorrigir(env, me, adm, r.usuario_id))) throw new Error('só o autor do relatório e o Adm da equipe podem corrigir');
-  const { results } = await env.DB.prepare("SELECT id, tipo, legenda, midia, talhao, capturado_em, pos FROM itens WHERE relatorio_id = ? AND (tipo = 'texto' OR midia IS NOT NULL)").bind(id).all();
+  const { results } = await env.DB.prepare("SELECT id, tipo, legenda, midia, talhao, capturado_em, pos, COALESCE(oculto, 0) AS oculto FROM itens WHERE relatorio_id = ? AND (tipo = 'texto' OR midia IS NOT NULL)").bind(id).all();
   const ord = (x) => { const p = Number(x.pos); return p > 1e11 ? p : (Date.parse(x.capturado_em) || 0); };
-  const itens = (results || []).sort((a, b) => ord(a) - ord(b)).map((i) => ({ id: i.id, tipo: i.tipo, legenda: i.legenda || '', talhao: i.talhao || '', hora: i.capturado_em,
+  const itens = (results || []).sort((a, b) => ord(a) - ord(b)).map((i) => ({ id: i.id, tipo: i.tipo, legenda: i.legenda || '', talhao: i.talhao || '', hora: i.capturado_em, oculto: Number(i.oculto) ? 1 : 0,
     src: i.midia && i.tipo !== 'audio' ? '/img/' + encodeURIComponent(i.midia) : '' }));
   return { ok: true, relatorio: { id: r.id, fazenda: r.fazenda, servico: r.servico, status: r.status, data: r.data_inicio, observacoes: r.observacoes || '', autor: r.autor || r.autor_email || '' }, itens };
 }
 
 export async function salvarCorrecao(env, me, adm, b) {
+  await garantirOculto(env);
   const id = String(b.id || '').slice(0, 60);
   const r = await env.DB.prepare('SELECT id, usuario_id FROM relatorios WHERE id = ?').bind(id).first();
   if (!r) throw new Error('relatório não encontrado');
@@ -288,8 +298,9 @@ export async function salvarCorrecao(env, me, adm, b) {
   if (typeof b.observacoes === 'string') cmds.push(env.DB.prepare("UPDATE relatorios SET observacoes = ?, atualizado_em = datetime('now') WHERE id = ?").bind(b.observacoes.slice(0, 20000), id));
   const lista = (Array.isArray(b.itens) ? b.itens : []).slice(0, 500);
   for (const i of lista) {
-    const leg = String(i && i.legenda != null ? i.legenda : '').slice(0, 5000);
-    cmds.push(env.DB.prepare('UPDATE itens SET legenda = ? WHERE id = ? AND relatorio_id = ?').bind(leg, String(i.id || '').slice(0, 60), id));
+    const iid = String((i && i.id) || '').slice(0, 60);
+    if (i && i.legenda != null) cmds.push(env.DB.prepare('UPDATE itens SET legenda = ? WHERE id = ? AND relatorio_id = ?').bind(String(i.legenda).slice(0, 5000), iid, id));
+    if (i && i.oculto != null) cmds.push(env.DB.prepare('UPDATE itens SET oculto = ? WHERE id = ? AND relatorio_id = ?').bind(i.oculto ? 1 : 0, iid, id));
   }
   if (cmds.length) await env.DB.batch(cmds);
   return { ok: true, itens: lista.length };
@@ -380,7 +391,8 @@ export async function notificacoes(env, me) {
   const ids = [...new Set((results || []).map((x) => x.relatorio_id).filter(Boolean))];
   const fotos = {};
   if (ids.length) {
-    const { results: fs } = await env.DB.prepare(`SELECT relatorio_id, midia FROM itens WHERE tipo = 'foto' AND midia IS NOT NULL AND relatorio_id IN (${ids.map(() => '?').join(',')}) ORDER BY capturado_em`).bind(...ids).all();
+    await garantirOculto(env);
+    const { results: fs } = await env.DB.prepare(`SELECT relatorio_id, midia FROM itens WHERE tipo = 'foto' AND midia IS NOT NULL AND COALESCE(oculto, 0) = 0 AND relatorio_id IN (${ids.map(() => '?').join(',')}) ORDER BY capturado_em`).bind(...ids).all();
     (fs || []).forEach((f) => { if (!fotos[f.relatorio_id]) fotos[f.relatorio_id] = '/img/' + encodeURIComponent(f.midia); });
   }
   const lista = (results || []).map((x) => Object.assign(x, { foto: fotos[x.relatorio_id] || '', cat: 'timeline' }));
