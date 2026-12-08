@@ -5,12 +5,12 @@
    copiado em cada relatório da fazenda e na área total da fazenda. Plantio lançado como talhão inteiro
    (soma igual à área antiga) acompanha a área nova, na mesma proporção. Nada mais muda.
    Só na fazenda do produtor Zigomar na conta do consultor (a fazenda existe em outras contas, que não mudam;
-   a conta é conferida pelo resumo SHA-256 do e-mail, para o e-mail não ficar no código). Se não achar
+   a conta é a do administrador geral, ou a do resumo SHA-256 do e-mail, para o e-mail não ficar no código). Se não achar
    exatamente uma fazenda assim, com os dois talhões (um desenho só cada), não mexe em nada. Antes de gravar guarda o que era (config); grava tudo de uma vez.
    ============================================================ */
 import { mudouDados } from './quadros.js';
 
-const CHAVE = 'area:pindaituba-122-v3-0812';
+const CHAVE = 'area:pindaituba-122-v4-0812';
 const CONTA = '525c336ef8f48c8ee4a05e3224eee135d89446ad112b8f4b3e21511732c20068';   // SHA-256 do e-mail da conta do consultor
 const NOVA = { TH122A: 39.203, TH122B: 41.516 };
 
@@ -42,7 +42,7 @@ export async function aplicarAreaPindaituba(env) {
   const out = { em: new Date().toISOString(), nova: NOVA, fazendas: [] };
   const bkp = [];
   const cmds = [];
-  const { results } = await env.DB.prepare("SELECT f.id, f.nome, f.talhoes, f.area_ha, u.email, p.nome AS produtor FROM fazendas f LEFT JOIN usuarios u ON u.id = f.usuario_id LEFT JOIN produtores p ON p.id = f.produtor_id WHERE upper(f.nome) LIKE '%RECANTO%' AND upper(f.nome) LIKE '%PINDAITUBA%'").all();
+  const { results } = await env.DB.prepare("SELECT f.id, f.nome, f.talhoes, f.area_ha, u.email, COALESCE(u.admin, 0) AS adm, p.nome AS produtor FROM fazendas f LEFT JOIN usuarios u ON u.id = f.usuario_id LEFT JOIN produtores p ON p.id = f.produtor_id WHERE upper(f.nome) LIKE '%RECANTO%' AND upper(f.nome) LIKE '%PINDAITUBA%'").all();
   const alvo = [];
   for (const f of results || []) {
     const gj = lerJSON(f.talhoes);
@@ -50,7 +50,7 @@ export async function aplicarAreaPindaituba(env) {
     const cont = {}; feats.forEach((ft) => { const k = norm(nomeFt(ft)); if (NOVA[k]) cont[k] = (cont[k] || 0) + 1; });
     const r = { id: f.id };
     out.fazendas.push(r);
-    const minha = (await sha256(String(f.email || '').trim().toLowerCase())) === CONTA;
+    const minha = Number(f.adm) === 1 || (await sha256(String(f.email || '').trim().toLowerCase())) === CONTA;   // conta do administrador geral (o consultor)
     if (!minha) { r.pulada = 'outra conta: não muda'; continue; }
     if (!/ZIGOMAR/.test(String(f.produtor || '').toUpperCase())) { r.pulada = 'outro produtor: não muda'; continue; }
     if (!cont.TH122A && !cont.TH122B) { r.pulada = 'mapa sem TH122A/TH122B'; continue; }
