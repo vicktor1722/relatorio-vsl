@@ -1926,6 +1926,21 @@
   }
 
   /* ----- assistente (Onde · O quê · Quando) ----- */
+  /* copiar produtos e doses de outra aplicação: uma caixa só no passo "O quê" (talhões, data e intervalo continuam os desta) */
+  function nomeRecCop(r) { return Number(dd(r).rep) > 0 ? ordTxt(r.operacao, Number(dd(r).num) || 1) : r.operacao; }
+  function blocoCopiarProds(W) {
+    var l = ST.recs.filter(function (r) { return r.id !== W.id && prodsDe(r).some(function (p) { return p && p[0]; }); });
+    if (!l.length) return '';
+    l.sort(function (a, b) { return String(b.data_prevista || '') < String(a.data_prevista || '') ? -1 : String(b.data_prevista || '') > String(a.data_prevista || '') ? 1 : 0; });
+    var porFaz = {}, ordem = [W.faz];
+    l.forEach(function (r) { if (!porFaz[r.fazenda_id]) { porFaz[r.fazenda_id] = []; if (r.fazenda_id !== W.faz) ordem.push(r.fazenda_id); } porFaz[r.fazenda_id].push(r); });
+    var opts = ordem.filter(function (id) { return porFaz[id]; }).map(function (id) {
+      var f = fazDe(id);
+      return '<optgroup label="' + esc(f ? f.nome : 'Outra fazenda') + '">' + porFaz[id].slice(0, 15).map(function (r) {
+        return '<option value="' + esc(r.id) + '">' + esc(nomeRecCop(r)) + ' · ' + curta(r.data_prevista || '') + ' · ' + esc(talDe(r).slice(0, 3).join(', ') + (talDe(r).length > 3 ? '…' : '')) + '</option>'; }).join('') + '</optgroup>';
+    }).join('');
+    return '<div class="campo ag-copiar"><label>📋 Copiar produtos e doses de outra aplicação</label><select data-w="copprod"><option value="">Escolher aplicação…</option>' + opts + '</select></div>';
+  }
   function novoW(fid) {
     return { passo: 1, id: null, faz: fid, safra: safraPadrao(), tal: [], op: '', prods: [], calda: 100, tanque: 3000, data: hoje(), resp: '', obs: '', mostrar: true,
       rep: 0, total: 1, aviso: 3, repMan: false, num: 1, origem: null, feito: {}, prox: {}, modelo: '', parte: {} };
@@ -2162,6 +2177,7 @@
     } else if (W.passo === 2) {
       if (W.origem) { var ro = recDe(W.origem.id); h += '<div class="ag-seq">🔁 <b>' + esc(ordTxt(W.op, W.num)) + '</b> em ' + esc(W.tal.join(', ')) + ', data prevista <b>' + curta(W.data) + '</b> (intervalo de ' + W.rep + ' dias). A anterior foi com <b>' + esc(prodsDe(ro).map(function (p) { return p[0]; }).join(' + ')) + '</b>. Escolha os produtos desta: podem ser outros, só a data segue o intervalo.</div>'; }
       if (!ST.produtos.length) h += '<div class="ag-sec"><b>Seu catálogo de produtos está vazio</b><small>Carregue uma lista inicial (herbicidas, fungicidas, adubos…) e ajuste depois.</small><button class="btn secundario" data-a="padrao">Carregar lista inicial</button></div>';
+      h += blocoCopiarProds(W);
       h += '<label class="ag-l">Comece por um modelo pronto (você ajusta depois)</label><div class="ag-chips">' + Object.keys(MODELOS).map(function (m) {
         return '<button class="ag-chip' + (W.modelo === m ? ' on' : '') + '" data-a="wmodelo" data-v="' + esc(m) + '">' + esc(m) + '</button>'; }).join('') + '<button class="ag-chip" data-a="wbranco">Em branco</button></div>';
       h += W.prods.map(function (p, i) {
@@ -2267,6 +2283,11 @@
   function entradaWiz(el) {
     var W = R.W, w = el.dataset.w, i = Number(el.dataset.i);
     if (w === 'faz') { W.faz = el.value; W.tal = []; ST.ult.faz = W.faz; gravar(); pintarWiz(); return; }
+    if (w === 'copprod') {
+      var rc = recDe(el.value); if (!rc) return;
+      W.prods = cp(prodsDe(rc)).filter(function (p) { return p && p[0]; }); W.calda = dd(rc).calda || W.calda; W.tanque = dd(rc).tanque || W.tanque; W.modelo = '';
+      pintarWiz(); toast('Copiado de ' + nomeRecCop(rc) + ': ' + W.prods.map(function (p) { return p[0]; }).join(' + ')); return;
+    }
     if (w === 'prod') {
       var c = prodCat(el.value); W.prods[i][0] = el.value;
       if (c) { W.prods[i][1] = Number(c.dose) || 0; W.prods[i][2] = c.unidade || 'L/ha'; }
