@@ -1354,13 +1354,14 @@
     if (typeof a === 'string') { try { a = JSON.parse(a || '[]'); } catch (e) { a = []; } }
     return Array.isArray(a) ? a.filter(function (d) { return /^\d{4}-\d{2}-\d{2}$/.test(d); }) : [];
   }
-  function difDias(a, b) { return Math.round((Date.parse(b + 'T12:00:00Z') - Date.parse(a + 'T12:00:00Z')) / 864e5); }
+  // dias de a até b (b − a). Nome próprio: difDias (lá em cima) é a − b e é usado no app todo
+  function diasEntre(a, b) { return Math.round((Date.parse(b + 'T12:00:00Z') - Date.parse(a + 'T12:00:00Z')) / 864e5); }
   // dias de uma série (a cada n dias desde ini, até fim), só os que caem entre de e ate
   function diasSerie(ini, n, fim, de, ate, max) {
     var out = [], d = ini;
     if (!ini || !(n > 0)) return out;
     if (fim && fim < ate) ate = fim;
-    if (d < de) d = addDias(ini, Math.ceil(difDias(ini, de) / n) * n);
+    if (d < de) d = addDias(ini, Math.ceil(diasEntre(ini, de) / n) * n);
     for (var k = 0; d <= ate && k < (max || 800); k++, d = addDias(d, n)) out.push(d);
     return out;
   }
@@ -1496,7 +1497,7 @@
       var nl = Object.assign({}, l, { tipo: tipo, fazenda_id: fz, titulo: tit, data: dt, hora: $('#lbHora', ov).value || '', obs: $('#lbObs', ov).value.trim(), responsavel: rp,
         repetir: n, ate: ate || '' });
       // mudou o começo ou o intervalo: os dias já marcados/excluídos que não caem mais na série saem da lista
-      if (n) { var cai = function (d) { return d >= dt && difDias(dt, d) % n === 0; }; nl.feitos = lstDias(l.feitos).filter(cai); nl.pular = lstDias(l.pular).filter(cai); }
+      if (n) { var cai = function (d) { return d >= dt && diasEntre(dt, d) % n === 0; }; nl.feitos = lstDias(l.feitos).filter(cai); nl.pular = lstDias(l.pular).filter(cai); }
       salvarLemb(nl); ov.remove();
       R.sel = dOc && n ? dOc : dt; var dd0 = new Date(R.sel + 'T12:00:00'); R.cy = dd0.getFullYear(); R.cm = dd0.getMonth();
       pintarRecs();
