@@ -1937,7 +1937,7 @@
     var opts = ordem.filter(function (id) { return porFaz[id]; }).map(function (id) {
       var f = fazDe(id);
       return '<optgroup label="' + esc(f ? f.nome : 'Outra fazenda') + '">' + porFaz[id].slice(0, 15).map(function (r) {
-        return '<option value="' + esc(r.id) + '">' + esc(nomeRecCop(r)) + ' · ' + curta(r.data_prevista || '') + '</option>'; }).join('') + '</optgroup>';
+        return '<option value="' + esc(r.id) + '">' + esc(nomeRecCop(r)) + ' · ' + curta(r.data_prevista || '') + ' · ' + esc(talDe(r).slice(0, 3).join(', ') + (talDe(r).length > 3 ? '…' : '')) + '</option>'; }).join('') + '</optgroup>';
     }).join('');
     return '<div class="campo ag-copiar"><label>📋 Copiar produtos e doses de outra aplicação</label><select data-w="copprod"><option value="">Escolher aplicação…</option>' + opts + '</select></div>';
   }
