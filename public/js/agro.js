@@ -1850,6 +1850,7 @@
     h += '<h2>Compartilhar</h2><div class="ag-sec"><small>Envie para o gerente ou o operador, sem depender do relatório do cliente.</small><div style="display:flex;gap:8px;margin-top:8px">' +
       '<button class="btn" style="flex:1" data-a="zap">📲 WhatsApp</button><button class="btn secundario" style="flex:1" data-a="pdf">📄 PDF</button></div></div>';
     h += '<label class="ag-sw"><input type="checkbox" data-a="mostrar"' + (r.mostrar ? ' checked' : '') + '> Mostrar no relatório do cliente <small style="color:#6B7B72;font-weight:400">(no app da fazenda e do operador aparece sempre)</small></label>' +
+      '<button class="btn secundario" data-a="copiarprods">📋 Copiar produtos e doses (para colar em outra aplicação)</button>' +
       '<button class="btn secundario" data-a="copiarrec">📋 Copiar para outra fazenda</button>' +
       '<button class="btn secundario" data-a="editarrec">Editar recomendação</button><button class="btn perigo" data-a="excluirrec">Excluir recomendação</button>';
     pintar(tR, 'Ordem de campo', f ? f.nome : '', '', h);
@@ -1938,9 +1939,14 @@
   }
   function nomeRecCop(r) { return Number(dd(r).rep) > 0 ? ordTxt(r.operacao, Number(dd(r).num) || 1) : r.operacao; }
   function blocoCopiarProds(W) {
-    var l = fontesCopiar(W); if (!l.length) return '';
-    var ant = W.origem && W.origem.id, sel = W.copiadoDe && recDe(W.copiadoDe);
-    return '<label class="ag-l">📋 Copiar produtos e doses de outra aplicação</label><div class="ag-chips ag-copiar">' + l.map(function (r) {
+    var l = fontesCopiar(W), clip = ST.ult.clip && ST.ult.clip.prods && ST.ult.clip.prods.length && ST.ult.clip.id !== W.id ? ST.ult.clip : null;
+    if (!l.length && !clip) return '';
+    var ant = W.origem && W.origem.id, sel = W.copiadoDe && W.copiadoDe !== 'clip' && recDe(W.copiadoDe), h = '';
+    if (clip) h += '<button class="btn secundario ag-colar' + (W.copiadoDe === 'clip' ? ' on' : '') + '" data-a="wcolar">📋 Colar produtos copiados<small>' + esc(clip.nome) + (clip.faz ? ' · ' + esc(clip.faz) : '') + ': ' +
+      esc(clip.prods.map(function (p) { return p[0]; }).join(' + ')) + '</small></button>';
+    if (W.copiadoDe === 'clip' && clip) h += '<div class="ag-dica">✔ Colado de <b>' + esc(clip.nome) + '</b>. Talhões e data continuam os desta aplicação; ajuste as doses abaixo se precisar.</div>';
+    if (!l.length) return h;
+    return h + '<label class="ag-l">📋 Copiar produtos e doses de outra aplicação</label><div class="ag-chips ag-copiar">' + l.map(function (r) {
       return '<button class="ag-chip' + (W.copiadoDe === r.id ? ' on' : '') + '" data-a="wcopprod" data-v="' + esc(r.id) + '">' + esc(nomeRecCop(r)) +
         ' · ' + (r.id === ant ? 'anterior' : curta(r.data_prevista || '')) + '</button>'; }).join('') + '</div>' +
       (sel ? '<div class="ag-dica">✔ Copiado de <b>' + esc(nomeRecCop(sel)) + '</b>: ' + esc(prodsDe(sel).filter(function (p) { return p[0]; }).map(function (p) { return p[0]; }).join(' + ')) +
@@ -2336,6 +2342,11 @@
     if (a === 'wdae') { aplicaDae(Number(v)); return true; }
     if (a === 'wmodelo') { var m = MODELOS[v]; W.modelo = v; W.opLivre = false; W.op = m[0]; W.prods = cp(m[1]); W.copiadoDe = ''; pintarWiz(); return true; }
     if (a === 'wbranco') { W.modelo = ''; W.prods = []; W.copiadoDe = ''; pintarWiz(); return true; }
+    if (a === 'wcolar') {
+      var cl = ST.ult.clip; if (!cl || !cl.prods) return true;
+      W.prods = cp(cl.prods); if (cl.calda) W.calda = cl.calda; if (cl.tanque) W.tanque = cl.tanque;
+      W.modelo = ''; W.copiadoDe = 'clip'; pintarWiz(); toast('Produtos e doses colados'); return true;
+    }
     if (a === 'wcopprod') {
       var rc = recDe(v); if (!rc) return true;
       W.prods = cp(prodsDe(rc)).filter(function (p) { return p && p[0]; }); W.calda = dd(rc).calda || W.calda; W.tanque = dd(rc).tanque || W.tanque;
@@ -2471,6 +2482,11 @@
     if (a === 'zap' || a === 'pdf') { compartilharOrdem(a); return; }
     if (a === 'editarrec') { R.W = wDeRec(recDe(R.id)); R.view = 'wiz'; pintarRecs(); topoRolagem(tR); return; }
     if (a === 'copiarrec') { R.copFaz = ''; R.view = 'copiar'; pintarRecs(); topoRolagem(tR); return; }
+    if (a === 'copiarprods') {
+      var rq = recDe(R.id); if (!rq) return; var fq = fazDe(rq.fazenda_id);
+      ST.ult.clip = { id: rq.id, nome: nomeRecCop(rq), faz: fq ? fq.nome : '', prods: cp(prodsDe(rq)).filter(function (p) { return p && p[0]; }), calda: dd(rq).calda || 0, tanque: dd(rq).tanque || 0 };
+      gravar(); toast('Produtos e doses copiados. Em Programar ou Nova recomendação, toque em Colar'); return;
+    }
     if (a === 'copiarok') {
       var rc = recDe(R.id); if (!rc || !R.copFaz) return;
       R.W = wCopia(rc, R.copFaz); R.view = 'wiz'; pintarRecs(); topoRolagem(tR); return;
