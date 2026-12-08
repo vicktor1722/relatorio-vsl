@@ -10,7 +10,9 @@
      Futuro 30/04: R$ 123,55 (+0,6%)
      Dólar: R$ 5,64 (+0,2%)
    O disponível é o da região calibrada mais perto da fazenda (até 400 km), com o último fechamento do porto.
-   Quem recebe: o gerente/dono da fazenda (login do portal, nunca o operador) e o consultor dono das fazendas.
+   Quem recebe: o gerente/dono da fazenda (login do portal, nunca o operador), o consultor no app de campo (as
+   fazendas da conta e da equipe, igual ao que ele vê no app: o usuário comum recebe as do Adm) e todas as contas
+   do painel (menos o acesso só à Timeline). O status guarda contagens (sem nomes) de quem foi tentado e recebeu.
    Dia sem pregão em Chicago (feriado) não manda. Histórico em config 'alta:soja'; resumo em /api/status/alta.
    ============================================================ */
 import { calibracao, calibrado, futuroAgora, geocodificar, km, mercadoGeral } from './mercado.js';
@@ -159,6 +161,9 @@ async function enviar(env, pontos, montar, res, forcar) {
   const { results: subs } = await env.DB.prepare('SELECT DISTINCT usuario_id FROM push_assinaturas').all();
   const temCelular = new Set((subs || []).map((x) => x.usuario_id));
   const conta = (tipo) => { res.enviados[tipo] = (res.enviados[tipo] || 0) + 1; };
+  // contagens para conferir quem ficou de fora (sem nomes)
+  const dg = res.diag = { fazendas: (fzs || []).length, fazendas_com_regiao: Object.keys(regiaoDe).length, regioes: pontos.length,
+    portal: { acessos: 0, com_regiao: 0, com_celular: 0 }, app: { contas: 0, com_regiao: 0 }, painel: { contas: 0, com_regiao: 0, com_celular: 0 } };
   // regiões das fazendas de umas contas, com os nomes das fazendas de cada região
   const regioesDe = (donos) => {
     const porReg = new Map();
@@ -168,21 +173,26 @@ async function enviar(env, pontos, montar, res, forcar) {
   // 1) gerente/dono da fazenda (portal; operador não recebe): sempre no histórico (sininho); no celular se ligou o aviso
   const { results: acs } = await env.DB.prepare("SELECT * FROM acessos_fazenda WHERE COALESCE(ativo, 1) != 0 AND papel != 'operador'").all().catch(() => ({ results: [] }));
   for (const a of acs || []) {
+    dg.portal.acessos++;
     try {
       let ids = []; try { ids = JSON.parse(a.fazendas || '[]'); } catch (e) { ids = []; }
       const regs = []; ids.forEach((id) => { const g = regiaoDe[id]; if (g && regs.indexOf(g) < 0) regs.push(g); });
       if (!regs.length) continue;
+      dg.portal.com_regiao++; if (temCelular.has('portal:' + a.id)) dg.portal.com_celular++;
       const para = 'portal:' + a.id, msg = Object.assign({}, montar(regs, null), { url: '/portal?avisos=1' });
       if (forcar) (res.previa = res.previa || []).push(Object.assign({ para: 'portal' }, msg));
       if (await avisar(env, para, 'soja', msg, temCelular.has(para))) conta('portal');
     } catch (e) { /* um acesso com problema não segura os outros */ }
   }
-  // 2) consultor (app de campo, com o aviso ligado): as regiões onde ele tem fazendas
+  // 2) consultor (app de campo, com o aviso ligado): as regiões das fazendas da conta e da equipe
+  //    (as mesmas que ele vê no app: o usuário comum trabalha com as fazendas do Adm)
   for (const { usuario_id: uid } of subs || []) {
     if (String(uid).indexOf(':') >= 0) continue;
+    dg.app.contas++;
     try {
-      const porReg = regioesDe([uid]);
+      const porReg = regioesDe(await donosDe(env, uid));
       if (!porReg.size) continue;
+      dg.app.com_regiao++;
       const msg = Object.assign({}, montar([...porReg.keys()], porReg), { url: '/' });
       if (forcar) (res.previa = res.previa || []).push(Object.assign({ para: 'consultor' }, msg));
       if (await enviarParaConta(env, uid, msg)) conta('consultor');
@@ -193,9 +203,11 @@ async function enviar(env, pontos, montar, res, forcar) {
   const { results: adms } = await env.DB.prepare('SELECT id FROM usuarios WHERE leitor_de IS NULL').all()
     .catch(() => env.DB.prepare('SELECT id FROM usuarios').all()).catch(() => ({ results: [] }));
   for (const { id: uid } of adms || []) {
+    dg.painel.contas++;
     try {
       const porReg = regioesDe(await donosDe(env, uid));
       if (!porReg.size) continue;
+      dg.painel.com_regiao++; if (temCelular.has('painel:' + uid)) dg.painel.com_celular++;
       const para = 'painel:' + uid, msg = Object.assign({}, montar([...porReg.keys()], porReg), { url: '/admin?avisos=1' });
       if (forcar) (res.previa = res.previa || []).push(Object.assign({ para: 'painel' }, msg));
       if (await avisar(env, para, 'soja', msg, temCelular.has(para))) conta('painel');
