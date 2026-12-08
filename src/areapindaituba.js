@@ -4,18 +4,24 @@
    Muda só o número da área desses dois talhões (o desenho continua o mesmo): no mapa da fazenda, no mapa
    copiado em cada relatório da fazenda e na área total da fazenda. Plantio lançado como talhão inteiro
    (soma igual à área antiga) acompanha a área nova, na mesma proporção. Nada mais muda.
-   Vale para cada cópia da fazenda (contas diferentes) que tiver os dois talhões, cada um com um desenho só;
-   as outras ficam como estão, com o motivo registrado. Antes de gravar guarda o que era (config); grava tudo de uma vez.
+   Só na fazenda do produtor Zigomar na conta do consultor (a fazenda existe em outras contas, que não mudam;
+   a conta é conferida pelo resumo SHA-256 do e-mail, para o e-mail não ficar no código). Se não achar
+   exatamente uma fazenda assim, com os dois talhões (um desenho só cada), não mexe em nada. Antes de gravar guarda o que era (config); grava tudo de uma vez.
    ============================================================ */
 import { mudouDados } from './quadros.js';
 
-const CHAVE = 'area:pindaituba-122-v2-0812';
+const CHAVE = 'area:pindaituba-122-v3-0812';
+const CONTA = '525c336ef8f48c8ee4a05e3224eee135d89446ad112b8f4b3e21511732c20068';   // SHA-256 do e-mail da conta do consultor
 const NOVA = { TH122A: 39.203, TH122B: 41.516 };
 
 const norm = (s) => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 const nomeFt = (ft) => { const p = (ft && ft.properties) || {}; return String(p.nome || p.name || p.Name || p.NOME || '').trim(); };
 const r4 = (x) => Math.round(x * 10000) / 10000;
 const r2 = (x) => Math.round(x * 100) / 100;
+async function sha256(t) {
+  const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t));
+  return Array.from(new Uint8Array(b)).map((x) => x.toString(16).padStart(2, '0')).join('');
+}
 const lerJSON = (t) => { try { return JSON.parse(t || 'null'); } catch (e) { return null; } };
 const somaHa = (l) => (Array.isArray(l) ? l.reduce((s, x) => s + ((x && Number(x.ha)) || 0), 0) : 0);
 const escala = (l, f) => l.map((x) => (x && typeof x === 'object' && Number(x.ha) > 0 ? Object.assign({}, x, { ha: r4(Number(x.ha) * f) }) : x));
@@ -36,15 +42,26 @@ export async function aplicarAreaPindaituba(env) {
   const out = { em: new Date().toISOString(), nova: NOVA, fazendas: [] };
   const bkp = [];
   const cmds = [];
-  const { results } = await env.DB.prepare("SELECT id, nome, talhoes, area_ha FROM fazendas WHERE upper(nome) LIKE '%RECANTO%' AND upper(nome) LIKE '%PINDAITUBA%'").all();
+  const { results } = await env.DB.prepare("SELECT f.id, f.nome, f.talhoes, f.area_ha, u.email, p.nome AS produtor FROM fazendas f LEFT JOIN usuarios u ON u.id = f.usuario_id LEFT JOIN produtores p ON p.id = f.produtor_id WHERE upper(f.nome) LIKE '%RECANTO%' AND upper(f.nome) LIKE '%PINDAITUBA%'").all();
+  const alvo = [];
   for (const f of results || []) {
     const gj = lerJSON(f.talhoes);
     const feats = (gj && gj.features) || [];
     const cont = {}; feats.forEach((ft) => { const k = norm(nomeFt(ft)); if (NOVA[k]) cont[k] = (cont[k] || 0) + 1; });
     const r = { id: f.id };
     out.fazendas.push(r);
+    const minha = (await sha256(String(f.email || '').trim().toLowerCase())) === CONTA;
+    if (!minha) { r.pulada = 'outra conta: não muda'; continue; }
+    if (!/ZIGOMAR/.test(String(f.produtor || '').toUpperCase())) { r.pulada = 'outro produtor: não muda'; continue; }
     if (!cont.TH122A && !cont.TH122B) { r.pulada = 'mapa sem TH122A/TH122B'; continue; }
     if (cont.TH122A !== 1 || cont.TH122B !== 1) { r.pulada = 'cada talhão precisa ter um desenho só (TH122A: ' + (cont.TH122A || 0) + ', TH122B: ' + (cont.TH122B || 0) + ')'; continue; }
+    alvo.push({ f, gj, feats, r });
+  }
+  if (alvo.length !== 1) {
+    out.pulada = alvo.length ? 'mais de uma fazenda do Zigomar com TH122A/TH122B na conta: nada foi mudado' : 'fazenda do Zigomar com TH122A/TH122B não encontrada na conta: nada foi mudado';
+    alvo.forEach((a) => { a.r.pulada = 'nada foi mudado (ver motivo geral)'; });
+  }
+  for (const { f, gj, feats, r } of alvo.length === 1 ? alvo : []) {
 
     const antes = {}, nomes = {};
     feats.forEach((ft) => { const k = norm(nomeFt(ft)); if (NOVA[k]) { antes[k] = Number(ft.properties.area_ha) || 0; nomes[k] = nomeFt(ft); } });
