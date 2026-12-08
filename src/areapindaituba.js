@@ -19,7 +19,7 @@ const TROCAS = [
   { chave: 'area:pindaituba-122-v4-0812', nova: { TH122A: 39.203, TH122B: 41.516 } },
   { chave: 'area:pindaituba-124-v2-0812', nova: { TH124: 73.947 } }   // não achou o nome (estava dividido): nada mudou
 ];
-const JUNTAR = { chave: 'area:pindaituba-124-junta-0812', de: ['TH-124A', 'TH-124B'], para: 'TH-124', area: 73.947 };
+const JUNTAR = { chave: 'area:pindaituba-124-junta-v2-0812', de: ['TH-124A', 'TH-124B'], para: 'TH-124', area: 73.947 };
 
 const norm = (s) => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 const nomeFt = (ft) => { const p = (ft && ft.properties) || {}; return String(p.nome || p.name || p.Name || p.NOME || '').trim(); };
@@ -140,13 +140,46 @@ export async function statusAreaPindaituba(env) {
 /* ---------------- juntar talhões num só (mesmo nome = um talhão com partes) ----------------
    Os desenhos de J.de passam a se chamar J.para (cada um continua um desenho, como as partes de um talhão);
    a área de cada parte fica proporcional à de hoje, somando J.area. Plantio, colheita, chuva por talhão,
-   recomendações, fotos dos relatórios e o mapa copiado nos relatórios passam para J.para. Se houver
-   conflito (os dois com lançamento na mesma safra ou no mesmo dia, ou a mesma recomendação marcando os dois
-   de jeitos diferentes), não mexe em nada e registra o motivo. Mesma trava de fazenda e conta das trocas acima. */
-function temAmbas(v, a, b) {
-  if (Array.isArray(v)) return v.some((x) => temAmbas(x, a, b));
-  if (v && typeof v === 'object') return (Object.prototype.hasOwnProperty.call(v, a) && Object.prototype.hasOwnProperty.call(v, b)) || Object.keys(v).some((k) => temAmbas(v[k], a, b));
-  return false;
+   recomendações, fotos dos relatórios e o mapa copiado nos relatórios passam para J.para. Recomendação com
+   os dois lados: aplicado nos dois = aplicado (data mais recente); aplicado só num = aplicação parcial com a
+   área daquele lado; a área planejada continua a mesma (parte). Se plantio, colheita ou chuva tiver
+   lançamento nos dois na mesma safra/dia, não mexe em nada e registra o motivo. Mesma trava de fazenda e conta. */
+const r2j = (x) => Math.round(x * 100) / 100;
+function juntarRec(d0, de, para, haNovo, fat, cheio) {
+  const o = JSON.parse(JSON.stringify(d0)), tal = Array.isArray(o.tal) ? o.tal : [];
+  const em = de.filter((x) => tal.indexOf(x) >= 0);
+  const mapa = (k) => (o[k] && typeof o[k] === 'object' && !Array.isArray(o[k]) ? o[k] : null);
+  if (em.length) {
+    o.tal = tal.map((x) => (de.indexOf(x) >= 0 ? para : x)).filter((x, i, l) => l.indexOf(x) === i);
+    const pt = mapa('parte') || {};
+    const plan = (x) => (pt[x] != null && Number(pt[x]) > 0 ? Number(pt[x]) * fat : haNovo[x]);
+    const tot = em.reduce((s, x) => s + plan(x), 0);
+    de.forEach((x) => { delete pt[x]; });
+    if (Math.abs(tot - cheio) > 0.05) pt[para] = r2j(tot);
+    if (Object.keys(pt).length) o.parte = pt; else delete o.parte;
+    const fe = mapa('feito') || {}, fp = mapa('feitoPor') || {}, fi = mapa('feitoPorId') || {};
+    const feitos = em.filter((x) => fe[x]);
+    if (feitos.length && feitos.length === em.length) {
+      const ult = feitos.reduce((a, b) => (String(fe[b]) > String(fe[a]) ? b : a));
+      fe[para] = fe[ult]; if (fp[ult]) fp[para] = fp[ult]; if (fi[ult]) fi[para] = fi[ult];
+    } else if (feitos.length) {   // aplicado só de um lado: vira aplicação parcial com a área daquele lado
+      const pc = mapa('parcial') || {};
+      pc[para] = (Array.isArray(pc[para]) ? pc[para] : []).concat(feitos.map((x) => ({ d: fe[x], ha: r2j(plan(x)), por: fp[x] || '' })));
+      o.parcial = pc;
+    }
+    de.forEach((x) => { delete fe[x]; delete fp[x]; delete fi[x]; });
+    if (o.feito) o.feito = fe; if (o.feitoPor) o.feitoPor = fp; if (o.feitoPorId) o.feitoPorId = fi;
+  }
+  // parciais lançados pelo operador: juntam na lista do talhão novo
+  const pc = mapa('parcial');
+  if (pc && de.some((x) => pc[x])) { pc[para] = (Array.isArray(pc[para]) ? pc[para] : []).concat(...de.map((x) => (Array.isArray(pc[x]) ? pc[x] : []))); de.forEach((x) => { delete pc[x]; }); }
+  // datas previstas: a mais cedo; próxima programada e desfeitos: a primeira que houver
+  const dt = mapa('datas');
+  if (dt && de.some((x) => dt[x])) { const l = de.map((x) => dt[x]).filter(Boolean).sort(); dt[para] = l[0]; de.forEach((x) => { delete dt[x]; }); }
+  ['prox', 'desfeitos'].forEach((k) => { const m = mapa(k); if (m && de.some((x) => m[x] != null)) { const v = de.map((x) => m[x]).filter((x) => x != null)[0]; m[para] = v; de.forEach((x) => { delete m[x]; }); } });
+  // o que sobrar com o nome antigo (listas, registros do operador…): só troca o nome
+  let n = o; de.forEach((x) => { n = trocarRec(n, x, para, ''); });
+  return semRepetir(n, '');
 }
 function semRepetir(v, chave) {
   if (Array.isArray(v)) { const l = v.map((x) => semRepetir(x, '')); return (chave === 'tal' || chave === 'talhoes' || chave === 'sel') ? l.filter((x, i) => typeof x !== 'string' || l.indexOf(x) === i) : l; }
@@ -194,10 +227,12 @@ async function juntarTalhoes(env, J) {
   }
   const recs = await linhas('SELECT id, dados FROM recomendacoes WHERE fazenda_id = ?', fid);
   const recsMud = [];
+  const hojeP = {}; feats.forEach((ft) => { const nm = nomeFt(ft); if (J.de.indexOf(nm) >= 0) hojeP[nm] = (hojeP[nm] || 0) + (Number(ft.properties.area_ha) || 0); });
+  const somaHoje = J.de.reduce((s, x) => s + (hojeP[x] || 0), 0), fatR = somaHoje > 0 ? J.area / somaHoje : 1;
+  const haNovo = {}; J.de.forEach((x) => { haNovo[x] = (hojeP[x] || 0) * fatR; });
   recs.forEach((x) => {
     let d; try { d = JSON.parse(x.dados || '{}'); } catch (e) { return; }
-    if (temAmbas(d, J.de[0], J.de[1])) { conflito.push('recomendação ' + x.id); return; }
-    let n = d; J.de.forEach((de) => { n = trocarRec(n, de, J.para, ''); }); n = semRepetir(n, '');
+    const n = juntarRec(d, J.de, J.para, haNovo, fatR, J.area);
     if (JSON.stringify(n) !== JSON.stringify(d)) recsMud.push({ id: x.id, antes: x.dados, dados: JSON.stringify(n) });
   });
   if (conflito.length) { r.pulada = 'conflito: ' + conflito.slice(0, 10).join('; '); out.pulada = 'nada foi mudado (conflito nos lançamentos)'; return grava(); }
