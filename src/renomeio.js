@@ -109,7 +109,7 @@ export async function listaRenomeios(env) {
    (mapa copiado e registros), plantio, colheita, chuva por talhão e recomendações. Não troca se o nome
    novo já existir na fazenda (no mapa ou em algum lançamento). */
 // recomendação: chaves iguais ao nome (feito, datas, parcial…), listas de talhões e campos "talhao"
-function trocarRec(v, de, para, chave) {
+export function trocarRec(v, de, para, chave) {
   if (Array.isArray(v)) {
     const lista = chave === 'tal' || chave === 'talhoes' || chave === 'sel';
     return v.map((x) => (lista && x === de ? para : trocarRec(x, de, para, '')));
