@@ -9,6 +9,7 @@ import { listaRenomeios, renomearTalhoesPindaituba } from './renomeio.js';
 import { renomearTalhoesRS, statusRenomeioRS } from './renomeiors.js';
 import { trocarVitrineCP, statusVitrineCP } from './vitrinecp.js';
 import { aplicarParcelasCP, statusParcelasCP } from './parcelascp.js';
+import { aplicarAreaPindaituba, statusAreaPindaituba } from './areapindaituba.js';
 import { apagarObservacaoAntiga, calibrarPontes1311 } from './limpeza.js';
 import { apagarComentario, apagarLeitor, comentar, compartilhou, contaTitular, contarNaoLidas, donosDe, criarComum, criarLeitor, editarComum, excluirComum, curtir, definirAdm, leitorDe, lerCorrecao, listarEquipe, listarLeitores, marcarLidas, notificacoes, salvarCorrecao, timeline, trocarSenhaLeitor } from './equipe.js';
 import { alertaAltaSoja, statusAlta } from './altasoja.js';
@@ -274,6 +275,7 @@ export default {
       ctx.waitUntil(garantirAgro(env).then(() => renomearTalhoesRS(env)).catch((e) => console.log('renomeio RS:', e.message)));
       ctx.waitUntil(trocarVitrineCP(env).catch((e) => console.log('vitrine CP:', e.message)));   // novo desenho do VITRINE (CENTRO DE PESQUISA), uma vez só
       ctx.waitUntil(trocarVitrineCP(env).then(() => aplicarParcelasCP(env)).catch((e) => console.log('parcelas CP:', e.message)));   // divisões (parcelas) dos blocos do CENTRO DE PESQUISA, uma vez só
+      ctx.waitUntil(aplicarAreaPindaituba(env).catch((e) => console.log('área Pindaituba:', e.message)));   // área medida do TH122A e TH122B (Recanto do Pindaituba), uma vez só
       ctx.waitUntil(apagarObservacaoAntiga(env).catch((e) => console.log('limpeza da observação:', e.message)));
       ctx.waitUntil(calibrarPontes1311(env).catch((e) => console.log('calibração Pontes e Lacerda:', e.message))); }
 
@@ -361,6 +363,7 @@ export default {
       if (rota === '/api/status/renomeio-rs') return json(await statusRenomeioRS(env));
       if (rota === '/api/status/vitrine-cp') return json(await statusVitrineCP(env));
       if (rota === '/api/status/parcelas-cp') return json(await statusParcelasCP(env));
+      if (rota === '/api/status/area-pindaituba') return json(await statusAreaPindaituba(env));
       if (rota === '/api/status/renomeio') { const c = await env.DB.prepare("SELECT valor FROM config WHERE chave = 'renomeio:pindaituba-127'").first().catch(() => null); return json(c ? JSON.parse(c.valor) : { feito: false }); }
       // diagnóstico só de tamanhos (sem nomes nem conteúdo): ajuda a achar dado grande que estoura o processamento
       if (rota === '/api/status/tamanhos') {
