@@ -1,6 +1,6 @@
 /* ============================================================
-   areapindaituba.js — área medida de dois talhões (uma vez só)
-   Recanto do Pindaituba: TH122A = 39,203 ha e TH122B = 41,516 ha (medição do consultor, 08/12/2026).
+   areapindaituba.js — área medida de talhões da Recanto do Pindaituba (cada troca uma vez só)
+   08/12/2026: TH122A = 39,203 ha e TH122B = 41,516 ha; depois TH124 = 73,947 ha (medições do consultor).
    Muda só o número da área desses dois talhões (o desenho continua o mesmo): no mapa da fazenda, no mapa
    copiado em cada relatório da fazenda e na área total da fazenda. Plantio lançado como talhão inteiro
    (soma igual à área antiga) acompanha a área nova, na mesma proporção. Nada mais muda.
@@ -10,9 +10,12 @@
    ============================================================ */
 import { mudouDados } from './quadros.js';
 
-const CHAVE = 'area:pindaituba-122-v4-0812';
 const CONTA = '525c336ef8f48c8ee4a05e3224eee135d89446ad112b8f4b3e21511732c20068';   // SHA-256 do e-mail da conta do consultor
-const NOVA = { TH122A: 39.203, TH122B: 41.516 };
+// cada troca roda uma vez (chave própria em config); a primeira já foi aplicada e só devolve o resultado guardado
+const TROCAS = [
+  { chave: 'area:pindaituba-122-v4-0812', nova: { TH122A: 39.203, TH122B: 41.516 } },
+  { chave: 'area:pindaituba-124-0812', nova: { TH124: 73.947 } }
+];
 
 const norm = (s) => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 const nomeFt = (ft) => { const p = (ft && ft.properties) || {}; return String(p.nome || p.name || p.Name || p.NOME || '').trim(); };
@@ -26,8 +29,8 @@ const lerJSON = (t) => { try { return JSON.parse(t || 'null'); } catch (e) { ret
 const somaHa = (l) => (Array.isArray(l) ? l.reduce((s, x) => s + ((x && Number(x.ha)) || 0), 0) : 0);
 const escala = (l, f) => l.map((x) => (x && typeof x === 'object' && Number(x.ha) > 0 ? Object.assign({}, x, { ha: r4(Number(x.ha) * f) }) : x));
 
-// troca a área dos dois talhões num mapa; devolve quantos mudaram
-function trocarAreas(gj) {
+// troca a área dos talhões da troca num mapa; devolve quantos mudaram
+function trocarAreas(gj, NOVA) {
   let n = 0;
   ((gj && gj.features) || []).forEach((ft) => {
     const k = norm(nomeFt(ft));
@@ -37,6 +40,13 @@ function trocarAreas(gj) {
 }
 
 export async function aplicarAreaPindaituba(env) {
+  const out = [];
+  for (const t of TROCAS) out.push(await aplicarTroca(env, t.chave, t.nova));   // uma depois da outra
+  return out;
+}
+
+async function aplicarTroca(env, CHAVE, NOVA) {
+  const nomesNova = Object.keys(NOVA), lst = nomesNova.join('/');
   const feito = await env.DB.prepare('SELECT valor FROM config WHERE chave = ?').bind(CHAVE).first().catch(() => null);
   if (feito) return JSON.parse(feito.valor);
   const out = { em: new Date().toISOString(), nova: NOVA, fazendas: [] };
@@ -53,19 +63,19 @@ export async function aplicarAreaPindaituba(env) {
     const minha = Number(f.adm) === 1 || (await sha256(String(f.email || '').trim().toLowerCase())) === CONTA;   // conta do administrador geral (o consultor)
     if (!minha) { r.pulada = 'outra conta: não muda'; continue; }
     if (!/ZIGOMAR/.test(String(f.produtor || '').toUpperCase())) { r.pulada = 'outro produtor: não muda'; continue; }
-    if (!cont.TH122A && !cont.TH122B) { r.pulada = 'mapa sem TH122A/TH122B'; continue; }
-    if (cont.TH122A !== 1 || cont.TH122B !== 1) { r.pulada = 'cada talhão precisa ter um desenho só (TH122A: ' + (cont.TH122A || 0) + ', TH122B: ' + (cont.TH122B || 0) + ')'; continue; }
+    if (!nomesNova.some((k) => cont[k])) { r.pulada = 'mapa sem ' + lst; continue; }
+    if (nomesNova.some((k) => cont[k] !== 1)) { r.pulada = 'cada talhão precisa ter um desenho só (' + nomesNova.map((k) => k + ': ' + (cont[k] || 0)).join(', ') + ')'; continue; }
     alvo.push({ f, gj, feats, r });
   }
   if (alvo.length !== 1) {
-    out.pulada = alvo.length ? 'mais de uma fazenda do Zigomar com TH122A/TH122B na conta: nada foi mudado' : 'fazenda do Zigomar com TH122A/TH122B não encontrada na conta: nada foi mudado';
+    out.pulada = alvo.length ? 'mais de uma fazenda do Zigomar com ' + lst + ' na conta: nada foi mudado' : 'fazenda do Zigomar com ' + lst + ' não encontrada na conta: nada foi mudado';
     alvo.forEach((a) => { a.r.pulada = 'nada foi mudado (ver motivo geral)'; });
   }
   for (const { f, gj, feats, r } of alvo.length === 1 ? alvo : []) {
 
     const antes = {}, nomes = {};
     feats.forEach((ft) => { const k = norm(nomeFt(ft)); if (NOVA[k]) { antes[k] = Number(ft.properties.area_ha) || 0; nomes[k] = nomeFt(ft); } });
-    trocarAreas(gj);
+    trocarAreas(gj, NOVA);
     const areaFaz = r2(feats.reduce((s, ft) => s + ((ft.properties && Number(ft.properties.area_ha)) || 0), 0));
     r.area_antes = f.area_ha; r.area_depois = areaFaz;
     r.talhoes = Object.keys(NOVA).map((k) => ({ nome: nomes[k], antes: antes[k], depois: NOVA[k] }));
@@ -78,12 +88,12 @@ export async function aplicarAreaPindaituba(env) {
     r.relatorios = 0;
     rels.forEach((x) => {
       const g = lerJSON(x.talhoes);
-      if (g && trocarAreas(g)) { r.relatorios++; b.relatorios.push({ id: x.id, talhoes: x.talhoes }); cmds.push(env.DB.prepare('UPDATE relatorios SET talhoes = ? WHERE id = ?').bind(JSON.stringify(g), x.id)); }
+      if (g && trocarAreas(g, NOVA)) { r.relatorios++; b.relatorios.push({ id: x.id, talhoes: x.talhoes }); cmds.push(env.DB.prepare('UPDATE relatorios SET talhoes = ? WHERE id = ?').bind(JSON.stringify(g), x.id)); }
     });
 
     // plantio lançado como talhão inteiro acompanha a área nova
     r.plantio = [];
-    const pla = (await env.DB.prepare('SELECT * FROM plantio WHERE fazenda_id = ? AND talhao IN (?, ?)').bind(f.id, nomes.TH122A, nomes.TH122B).all().catch(() => ({ results: [] }))).results || [];
+    const pla = (await env.DB.prepare('SELECT * FROM plantio WHERE fazenda_id = ? AND talhao IN (' + nomesNova.map(() => '?').join(',') + ')').bind(f.id, ...nomesNova.map((k) => nomes[k])).all().catch(() => ({ results: [] }))).results || [];
     pla.forEach((p) => {
       const k = norm(p.talhao), old = antes[k], fat = old > 0 ? NOVA[k] / old : 1;
       const lanc = lerJSON(p.lanc), partes = lerJSON(p.partes);
@@ -106,7 +116,10 @@ export async function aplicarAreaPindaituba(env) {
 }
 
 export async function statusAreaPindaituba(env) {
-  const c = await env.DB.prepare('SELECT valor FROM config WHERE chave = ?').bind(CHAVE).first().catch(() => null);
-  if (!c) return { pendente: true };
-  return JSON.parse(c.valor);
+  const out = [];
+  for (const t of TROCAS) {
+    const c = await env.DB.prepare('SELECT valor FROM config WHERE chave = ?').bind(t.chave).first().catch(() => null);
+    out.push(c ? JSON.parse(c.valor) : { nova: t.nova, pendente: true });
+  }
+  return out;
 }
