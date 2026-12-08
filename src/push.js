@@ -206,12 +206,14 @@ export function mensagem(lista, operador) {
   };
 }
 
-export async function enviarParaConta(env, uid, msg) {
+// falhas (opcional): conta o motivo de cada envio que não chegou (status do serviço ou o erro), sem nomes
+export async function enviarParaConta(env, uid, msg, falhas) {
   const { results } = await env.DB.prepare('SELECT endpoint, p256dh, auth FROM push_assinaturas WHERE usuario_id = ?').bind(uid).all();
   let ok = 0;
   for (const s of results || []) {
-    let st = 0;
-    try { st = await enviarPush(env, s, msg); } catch (e) { st = 0; }
+    let st = 0, erro = '';
+    try { st = await enviarPush(env, s, msg); } catch (e) { st = 0; erro = String((e && e.message) || e).slice(0, 80); }
+    if (falhas && !(st >= 200 && st < 300)) { const k = erro || ('http ' + st); falhas[k] = (falhas[k] || 0) + 1; }
     if (st === 404 || st === 410) await env.DB.prepare('DELETE FROM push_assinaturas WHERE endpoint = ?').bind(s.endpoint).run();
     else if (st >= 200 && st < 300) {
       ok++;

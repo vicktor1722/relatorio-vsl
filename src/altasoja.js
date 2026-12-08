@@ -10,7 +10,9 @@
      Futuro 30/04: R$ 123,55 (+0,6%)
      Dólar: R$ 5,64 (+0,2%)
    O disponível é o da região calibrada mais perto da fazenda (até 400 km), com o último fechamento do porto.
-   Quem recebe: o gerente/dono da fazenda (login do portal, nunca o operador) e o consultor dono das fazendas.
+   Quem recebe: o gerente/dono da fazenda (login do portal, nunca o operador), o consultor no app de campo (as
+   fazendas da conta e da equipe, igual ao que ele vê no app: o usuário comum recebe as do Adm) e todas as contas
+   do painel (menos o acesso só à Timeline). O status guarda contagens (sem nomes) de quem foi tentado e recebeu.
    Dia sem pregão em Chicago (feriado) não manda. Histórico em config 'alta:soja'; resumo em /api/status/alta.
    ============================================================ */
 import { calibracao, calibrado, futuroAgora, geocodificar, km, mercadoGeral } from './mercado.js';
@@ -159,6 +161,9 @@ async function enviar(env, pontos, montar, res, forcar) {
   const { results: subs } = await env.DB.prepare('SELECT DISTINCT usuario_id FROM push_assinaturas').all();
   const temCelular = new Set((subs || []).map((x) => x.usuario_id));
   const conta = (tipo) => { res.enviados[tipo] = (res.enviados[tipo] || 0) + 1; };
+  // contagens para conferir quem ficou de fora (sem nomes)
+  const dg = res.diag = { fazendas: (fzs || []).length, fazendas_com_regiao: Object.keys(regiaoDe).length, regioes: pontos.length,
+    portal: { acessos: 0, com_regiao: 0, com_celular: 0 }, app: { contas: 0, com_regiao: 0 }, painel: { contas: 0, com_regiao: 0, com_celular: 0 }, falhas: {} };
   // regiões das fazendas de umas contas, com os nomes das fazendas de cada região
   const regioesDe = (donos) => {
     const porReg = new Map();
@@ -168,42 +173,56 @@ async function enviar(env, pontos, montar, res, forcar) {
   // 1) gerente/dono da fazenda (portal; operador não recebe): sempre no histórico (sininho); no celular se ligou o aviso
   const { results: acs } = await env.DB.prepare("SELECT * FROM acessos_fazenda WHERE COALESCE(ativo, 1) != 0 AND papel != 'operador'").all().catch(() => ({ results: [] }));
   for (const a of acs || []) {
+    dg.portal.acessos++;
     try {
       let ids = []; try { ids = JSON.parse(a.fazendas || '[]'); } catch (e) { ids = []; }
       const regs = []; ids.forEach((id) => { const g = regiaoDe[id]; if (g && regs.indexOf(g) < 0) regs.push(g); });
       if (!regs.length) continue;
+      dg.portal.com_regiao++; if (temCelular.has('portal:' + a.id)) dg.portal.com_celular++;
       const para = 'portal:' + a.id, msg = Object.assign({}, montar(regs, null), { url: '/portal?avisos=1' });
       if (forcar) (res.previa = res.previa || []).push(Object.assign({ para: 'portal' }, msg));
-      if (await avisar(env, para, 'soja', msg, temCelular.has(para))) conta('portal');
-    } catch (e) { /* um acesso com problema não segura os outros */ }
+      if (await avisar(env, para, 'soja', msg, temCelular.has(para), dg.falhas)) conta('portal');
+    } catch (e) { const k = 'erro: ' + String((e && e.message) || e).slice(0, 80); dg.falhas[k] = (dg.falhas[k] || 0) + 1; }
   }
-  // 2) consultor (app de campo, com o aviso ligado): as regiões onde ele tem fazendas
+  // 2) consultor (app de campo, com o aviso ligado): as regiões das fazendas da conta e da equipe
+  //    (as mesmas que ele vê no app: o usuário comum trabalha com as fazendas do Adm)
   for (const { usuario_id: uid } of subs || []) {
     if (String(uid).indexOf(':') >= 0) continue;
+    dg.app.contas++;
     try {
-      const porReg = regioesDe([uid]);
+      const porReg = regioesDe(await donosDe(env, uid));
       if (!porReg.size) continue;
+      dg.app.com_regiao++;
       const msg = Object.assign({}, montar([...porReg.keys()], porReg), { url: '/' });
       if (forcar) (res.previa = res.previa || []).push(Object.assign({ para: 'consultor' }, msg));
-      if (await enviarParaConta(env, uid, msg)) conta('consultor');
-    } catch (e) { /* segue */ }
+      if (await enviarParaConta(env, uid, msg, dg.falhas)) conta('consultor');
+    } catch (e) { const k = 'erro: ' + String((e && e.message) || e).slice(0, 80); dg.falhas[k] = (dg.falhas[k] || 0) + 1; }
   }
   // 3) painel (todas as contas: administrador, Adm de equipe e usuário comum; não o acesso só à Timeline):
   //    regiões das fazendas da conta e da equipe; histórico + celular (app do painel)
   const { results: adms } = await env.DB.prepare('SELECT id FROM usuarios WHERE leitor_de IS NULL').all()
     .catch(() => env.DB.prepare('SELECT id FROM usuarios').all()).catch(() => ({ results: [] }));
   for (const { id: uid } of adms || []) {
+    dg.painel.contas++;
     try {
       const porReg = regioesDe(await donosDe(env, uid));
       if (!porReg.size) continue;
+      dg.painel.com_regiao++; if (temCelular.has('painel:' + uid)) dg.painel.com_celular++;
       const para = 'painel:' + uid, msg = Object.assign({}, montar([...porReg.keys()], porReg), { url: '/admin?avisos=1' });
       if (forcar) (res.previa = res.previa || []).push(Object.assign({ para: 'painel' }, msg));
-      if (await avisar(env, para, 'soja', msg, temCelular.has(para))) conta('painel');
-    } catch (e) { /* segue */ }
+      if (await avisar(env, para, 'soja', msg, temCelular.has(para), dg.falhas)) conta('painel');
+    } catch (e) { const k = 'erro: ' + String((e && e.message) || e).slice(0, 80); dg.falhas[k] = (dg.falhas[k] || 0) + 1; }
   }
 }
 
 export async function statusAlta(env) {
   const e = await ler(env);
-  return { resumo: e.resultado || { pendente: true }, alerta_futuro: e.alerta_status || { pendente: true }, ultimo_alerta: e.alerta_fut || null };
+  // aparelhos com aviso ligado, por tipo, e quando receberam pela última vez (só contagens e datas)
+  let push = null;
+  try {
+    const { results } = await env.DB.prepare("SELECT CASE WHEN usuario_id LIKE 'portal:%' THEN 'portal' WHEN usuario_id LIKE 'painel:%' THEN 'painel' ELSE 'app' END AS tipo, COUNT(*) AS aparelhos, MAX(ultimo_envio) AS ultimo_envio, SUM(CASE WHEN ultimo_envio >= ? THEN 1 ELSE 0 END) AS receberam_48h, MAX(criado_em) AS ultimo_cadastro FROM push_assinaturas GROUP BY tipo")
+      .bind(new Date(Date.now() - 48 * 3600e3).toISOString()).all();
+    push = results || [];
+  } catch (x) { push = { erro: String(x.message || x).slice(0, 80) }; }
+  return { resumo: e.resultado || { pendente: true }, alerta_futuro: e.alerta_status || { pendente: true }, ultimo_alerta: e.alerta_fut || null, push };
 }

@@ -29,10 +29,10 @@ export async function guardarAviso(env, para, cat, msg) {
   } catch (e) { return false; }
 }
 // guarda e, se pedir, manda para o celular (só chega se a pessoa ligou os avisos)
-export async function avisar(env, para, cat, msg, celular) {
+export async function avisar(env, para, cat, msg, celular, falhas) {
   await guardarAviso(env, para, cat, msg);
   if (!celular) return false;
-  try { return await enviarParaConta(env, para, msg); } catch (e) { return false; }
+  try { return await enviarParaConta(env, para, msg, falhas); } catch (e) { if (falhas) { const k = String((e && e.message) || e).slice(0, 80); falhas[k] = (falhas[k] || 0) + 1; } return false; }
 }
 
 export async function listarAvisos(env, para, limite) {
