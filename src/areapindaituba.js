@@ -14,7 +14,7 @@ const CONTA = '525c336ef8f48c8ee4a05e3224eee135d89446ad112b8f4b3e21511732c20068'
 // cada troca roda uma vez (chave própria em config); a primeira já foi aplicada e só devolve o resultado guardado
 const TROCAS = [
   { chave: 'area:pindaituba-122-v4-0812', nova: { TH122A: 39.203, TH122B: 41.516 } },
-  { chave: 'area:pindaituba-124-0812', nova: { TH124: 73.947 } }
+  { chave: 'area:pindaituba-124-v2-0812', nova: { TH124: 73.947 } }
 ];
 
 const norm = (s) => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
@@ -63,7 +63,13 @@ async function aplicarTroca(env, CHAVE, NOVA) {
     const minha = Number(f.adm) === 1 || (await sha256(String(f.email || '').trim().toLowerCase())) === CONTA;   // conta do administrador geral (o consultor)
     if (!minha) { r.pulada = 'outra conta: não muda'; continue; }
     if (!/ZIGOMAR/.test(String(f.produtor || '').toUpperCase())) { r.pulada = 'outro produtor: não muda'; continue; }
-    if (!nomesNova.some((k) => cont[k])) { r.pulada = 'mapa sem ' + lst; continue; }
+    if (!nomesNova.some((k) => cont[k])) {
+      r.pulada = 'mapa sem ' + lst;
+      // talhões de nome parecido (ex.: TH124 dividido em TH-124A e TH-124B), com a área de cada desenho, para conferir
+      const num = nomesNova.map((k) => k.replace(/[^0-9]/g, '')).filter(Boolean);
+      r.parecidos = feats.filter((ft) => num.some((n) => norm(nomeFt(ft)).indexOf(n) >= 0)).map((ft) => ({ nome: nomeFt(ft), area_ha: Number(ft.properties && ft.properties.area_ha) || 0 }));
+      continue;
+    }
     if (nomesNova.some((k) => cont[k] !== 1)) { r.pulada = 'cada talhão precisa ter um desenho só (' + nomesNova.map((k) => k + ': ' + (cont[k] || 0)).join(', ') + ')'; continue; }
     alvo.push({ f, gj, feats, r });
   }
