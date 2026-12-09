@@ -3,7 +3,8 @@
    08/12/2026: TH122A = 39,203 ha e TH122B = 41,516 ha (medições do consultor). TH124: no mapa estava dividido
    em TH-124A e TH-124B (a estrada passa no meio); a pedido do consultor vira um talhão só, TH-124, com os dois
    lados e 73,947 ha no total (juntarTalhoes, mais abaixo). 09/12: a pedido volta a ser TH-124A e TH-124B, com a área nova de
-   cada parte (separarTalhoes, no fim).
+   cada parte (separarTalhoes, no fim). Depois, no mesmo dia: um talhão só, TH-124, com UM desenho (os dois lados
+   num MultiPolygon) e uma área só, 73,947 ha (juntarTalhoes com umDesenho).
    Muda só o número da área desses dois talhões (o desenho continua o mesmo): no mapa da fazenda, no mapa
    copiado em cada relatório da fazenda e na área total da fazenda. Plantio lançado como talhão inteiro
    (soma igual à área antiga) acompanha a área nova, na mesma proporção. Nada mais muda.
@@ -23,6 +24,8 @@ const TROCAS = [
 const JUNTAR = { chave: 'area:pindaituba-124-junta-v2-0812', de: ['TH-124A', 'TH-124B'], para: 'TH-124', area: 73.947 };
 // 09/12: a pedido, volta a ser TH-124A e TH-124B (cada lado com o nome de antes), mantendo a área nova de cada parte
 const SEPARAR = { chave: 'area:pindaituba-124-separa-0912' };
+// 09/12, depois: a pedido, um talhão só TH-124 com UM desenho (os dois lados num MultiPolygon) e uma área só, 73,947 ha
+const UNIR = { chave: 'area:pindaituba-124-une-0912', de: ['TH-124A', 'TH-124B'], para: 'TH-124', area: 73.947, umDesenho: true };
 
 const norm = (s) => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 const nomeFt = (ft) => { const p = (ft && ft.properties) || {}; return String(p.nome || p.name || p.Name || p.NOME || '').trim(); };
@@ -51,6 +54,7 @@ export async function aplicarAreaPindaituba(env) {
   for (const t of TROCAS) out.push(await aplicarTroca(env, t.chave, t.nova));   // uma depois da outra
   out.push(await juntarTalhoes(env, JUNTAR));
   out.push(await separarTalhoes(env, JUNTAR, SEPARAR));   // depois da junção (09/12): volta a A e B com a área nova
+  out.push(await juntarTalhoes(env, UNIR));                // depois (09/12): um talhão só, um desenho só
   return out;
 }
 
@@ -140,6 +144,8 @@ export async function statusAreaPindaituba(env) {
   out.push(j ? JSON.parse(j.valor) : { juntar: JUNTAR.de, para: JUNTAR.para, pendente: true });
   const sp = await env.DB.prepare('SELECT valor FROM config WHERE chave = ?').bind(SEPARAR.chave).first().catch(() => null);
   out.push(sp ? JSON.parse(sp.valor) : { separar: JUNTAR.para, em: JUNTAR.de, pendente: true });
+  const un = await env.DB.prepare('SELECT valor FROM config WHERE chave = ?').bind(UNIR.chave).first().catch(() => null);
+  out.push(un ? JSON.parse(un.valor) : { juntar: UNIR.de, para: UNIR.para, um_desenho: true, pendente: true });
   return out;
 }
 
@@ -202,6 +208,20 @@ function renomearGeo(gj, de, para, fat) {
   });
   return n;
 }
+// os desenhos com o nome "para" viram um desenho só (MultiPolygon, partes na ordem do mapa), no lugar do primeiro;
+// área = "area" (ou a soma das partes). Devolve quantos desenhos juntou.
+function umDesenho(gj, para, area) {
+  const fs = (gj && gj.features) || [];
+  const l = fs.filter((ft) => nomeFt(ft) === para && ft.geometry && (ft.geometry.type === 'Polygon' || ft.geometry.type === 'MultiPolygon'));
+  if (l.length < 2) return 0;
+  let polys = [], ha = 0;
+  l.forEach((ft) => { polys = polys.concat(ft.geometry.type === 'Polygon' ? [ft.geometry.coordinates] : ft.geometry.coordinates); ha += Number(ft.properties.area_ha) || 0; });
+  l[0].geometry = { type: 'MultiPolygon', coordinates: polys };
+  l[0].properties.area_ha = r4(area != null ? area : ha);
+  delete l[0].properties.n_partes;
+  gj.features = fs.filter((ft) => l.indexOf(ft) <= 0);
+  return l.length;
+}
 async function juntarTalhoes(env, J) {
   const feito = await env.DB.prepare('SELECT valor FROM config WHERE chave = ?').bind(J.chave).first().catch(() => null);
   if (feito) return JSON.parse(feito.valor);
@@ -251,13 +271,14 @@ async function juntarTalhoes(env, J) {
   const areaFaz = r2(feats.reduce((s, ft) => s + ((ft.properties && Number(ft.properties.area_ha)) || 0), 0));
   r.partes_depois = feats.filter((ft) => nomeFt(ft) === J.para).map((ft) => Number(ft.properties.area_ha) || 0);
   r.area_talhao = r4(r.partes_depois.reduce((s, x) => s + x, 0)); r.area_antes = f.area_ha; r.area_depois = areaFaz;
+  if (J.umDesenho) { r.desenhos_juntados = umDesenho(gj, J.para, J.area); r.desenhos_depois = gj.features.filter((ft) => nomeFt(ft) === J.para).length; }
   const bkp = { fazenda: { id: fid, talhoes: f.talhoes, area_ha: f.area_ha }, relatorios: [], recomendacoes: recsMud.map((x) => ({ id: x.id, dados: x.antes })) };
   const cmds = [env.DB.prepare("UPDATE fazendas SET talhoes = ?, area_ha = ?, resumo = NULL, atualizado_em = datetime('now') WHERE id = ?").bind(JSON.stringify(gj), areaFaz, fid)];
   const rels = await linhas('SELECT id, talhoes FROM relatorios WHERE fazenda_id = ?', fid);
   r.relatorios = 0;
   rels.forEach((x) => {
     const g = lerJSON(x.talhoes);
-    if (g && renomearGeo(g, J.de, J.para, fat)) { r.relatorios++; bkp.relatorios.push({ id: x.id, talhoes: x.talhoes }); cmds.push(env.DB.prepare('UPDATE relatorios SET talhoes = ? WHERE id = ?').bind(JSON.stringify(g), x.id)); }
+    if (g && renomearGeo(g, J.de, J.para, fat)) { if (J.umDesenho) umDesenho(g, J.para); r.relatorios++; bkp.relatorios.push({ id: x.id, talhoes: x.talhoes }); cmds.push(env.DB.prepare('UPDATE relatorios SET talhoes = ? WHERE id = ?').bind(JSON.stringify(g), x.id)); }
   });
   const reg = await env.DB.prepare('SELECT COUNT(*) AS n FROM itens WHERE talhao IN (' + ph + ') AND relatorio_id IN (SELECT id FROM relatorios WHERE fazenda_id = ?)').bind(...J.de, fid).first().catch(() => null);
   r.registros = reg ? reg.n : 0;
@@ -268,7 +289,8 @@ async function juntarTalhoes(env, J) {
   // o app ajusta as cópias do aparelho (mapa dos relatórios e talhão dos registros)
   let lista = []; try { const a = await env.DB.prepare('SELECT valor FROM config WHERE chave = ?').bind(CHAVE_LISTA).first(); lista = a ? JSON.parse(a.valor) : []; } catch (e) { lista = []; }
   const mapa = {}; J.de.forEach((de) => { mapa[de] = J.para; });
-  lista.push({ fazenda_id: fid, mapa, chave: J.chave });
+  if (J.umDesenho) lista = lista.filter((x) => !x.separar);   // a ordem de separar (A e B) não vale mais
+  lista.push(J.umDesenho ? { fazenda_id: fid, mapa, unir: J.para, chave: J.chave } : { fazenda_id: fid, mapa, chave: J.chave });
   cmds.push(env.DB.prepare('INSERT INTO config (chave, valor) VALUES (?, ?) ON CONFLICT(chave) DO UPDATE SET valor = excluded.valor').bind(CHAVE_LISTA, JSON.stringify(lista)));
   out.ok = true; out.mudadas = 1;
   cmds.push(env.DB.prepare('INSERT INTO config (chave, valor) VALUES (?, ?) ON CONFLICT(chave) DO UPDATE SET valor = excluded.valor').bind(J.chave + '-backup', JSON.stringify(bkp)));

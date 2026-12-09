@@ -319,10 +319,24 @@
     feitos[k] = new Date().toISOString();
   }
 
+  // os desenhos com o nome "nome" viram um desenho só (MultiPolygon), com a área somada; devolve se mudou
+  function umDesenho(gj, nome) {
+    const fs = (gj && gj.features) || [];
+    const l = fs.filter(function (ft) { return ft && ft.properties && ft.properties.nome === nome && ft.geometry && (ft.geometry.type === 'Polygon' || ft.geometry.type === 'MultiPolygon'); });
+    if (l.length < 2) return false;
+    let polys = [], ha = 0;
+    l.forEach(function (ft) { polys = polys.concat(ft.geometry.type === 'Polygon' ? [ft.geometry.coordinates] : ft.geometry.coordinates); ha += Number(ft.properties.area_ha) || 0; });
+    l[0].geometry = { type: 'MultiPolygon', coordinates: polys };
+    l[0].properties.area_ha = Math.round(ha * 10000) / 10000;
+    gj.features = fs.filter(function (ft) { return l.indexOf(ft) <= 0; });
+    return true;
+  }
+
   async function aplicarRenomeios(lista, fazendas) {
     if (!lista.length) return;
     const feitos = (await DB.cfg('renomeios_feitos')) || {};
-    const novos = lista.filter(function (x) { return x.separar ? !feitos['sep|' + x.chave + '|' + x.fazenda_id] : !feitos[x.chave + '|' + x.fazenda_id]; });
+    // unir: marca própria ('uni|'), porque o app antigo só troca o nome e já dá a ordem como feita
+    const novos = lista.filter(function (x) { return x.separar ? !feitos['sep|' + x.chave + '|' + x.fazenda_id] : x.unir ? !feitos['uni|' + x.chave + '|' + x.fazenda_id] : !feitos[x.chave + '|' + x.fazenda_id]; });
     if (!novos.length) return;
     const rels = await DB.all('relatorios'), itens = await DB.all('itens');
     for (const x of novos) {
@@ -335,6 +349,7 @@
         if (r.talhoes && r.talhoes.features) {
           let n = 0;
           r.talhoes.features.forEach(function (ft) { const p = ft && ft.properties; if (p && M[p.nome]) { p.nome = troca(p.nome); n++; } });
+          if (x.unir && umDesenho(r.talhoes, x.unir)) n++;
           if (n) await DB.put('relatorios', r);
         }
       }
@@ -344,6 +359,7 @@
         await DB.put('itens', it);
       }
       feitos[x.chave + '|' + x.fazenda_id] = new Date().toISOString();
+      if (x.unir) feitos['uni|' + x.chave + '|' + x.fazenda_id] = feitos[x.chave + '|' + x.fazenda_id];
     }
     await DB.cfg('renomeios_feitos', feitos);
   }
