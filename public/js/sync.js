@@ -287,13 +287,46 @@
   }
 
   // talhão que mudou de nome no servidor: ajusta uma vez as cópias do aparelho (mapa dos relatórios e talhão dos registros)
-  async function aplicarRenomeios(lista) {
+  // centro aproximado de um desenho (média dos pontos)
+  function centroFt(ft) {
+    let sx = 0, sy = 0, n = 0;
+    (function anda(c) { if (!Array.isArray(c)) return; if (typeof c[0] === 'number' && typeof c[1] === 'number') { sx += c[0]; sy += c[1]; n++; return; } c.forEach(anda); })(ft && ft.geometry && ft.geometry.coordinates);
+    return n ? [sx / n, sy / n] : null;
+  }
+  const nomeDe = function (p) { return String((p && (p.nome || p.name || p.Name || p.NOME)) || '').trim(); };
+  // separar um talhão em partes (x.separar = {de, para:[...]}): cada desenho "de" no mapa copiado dos relatórios
+  // recebe o nome do desenho mais perto no mapa atual da fazenda. Marca própria ('sep|'), porque o app antigo
+  // marca a ordem como feita sem saber separar.
+  async function aplicarSeparar(x, fazendas, feitos, rels) {
+    const k = 'sep|' + x.chave + '|' + x.fazenda_id;
+    if (feitos[k]) return;
+    const fz = (fazendas || []).filter(function (f) { return f && f.id === x.fazenda_id; })[0];
+    const alvo = fz && fz.talhoes && fz.talhoes.features ? fz.talhoes.features.filter(function (ft) { return x.separar.para.indexOf(nomeDe(ft && ft.properties)) >= 0; })
+      .map(function (ft) { return { nome: nomeDe(ft.properties), c: centroFt(ft) }; }).filter(function (a) { return a.c; }) : [];
+    if (!alvo.length) return;   // o mapa novo ainda não chegou: tenta na próxima vez
+    for (const r of rels) {
+      if (r.fazenda_id !== x.fazenda_id || !r.talhoes || !r.talhoes.features) continue;
+      let n = 0;
+      r.talhoes.features.forEach(function (ft) {
+        const p = ft && ft.properties; if (!p || p.nome !== x.separar.de) return;
+        const c = centroFt(ft); if (!c) return;
+        let m = null, dm = Infinity;
+        alvo.forEach(function (a) { const d = Math.pow(a.c[0] - c[0], 2) + Math.pow(a.c[1] - c[1], 2); if (d < dm) { dm = d; m = a; } });
+        if (m) { p.nome = m.nome; n++; }
+      });
+      if (n) await DB.put('relatorios', r);
+    }
+    feitos[k] = new Date().toISOString();
+  }
+
+  async function aplicarRenomeios(lista, fazendas) {
     if (!lista.length) return;
     const feitos = (await DB.cfg('renomeios_feitos')) || {};
-    const novos = lista.filter(function (x) { return !feitos[x.chave + '|' + x.fazenda_id]; });
+    const novos = lista.filter(function (x) { return x.separar ? !feitos['sep|' + x.chave + '|' + x.fazenda_id] : !feitos[x.chave + '|' + x.fazenda_id]; });
     if (!novos.length) return;
     const rels = await DB.all('relatorios'), itens = await DB.all('itens');
     for (const x of novos) {
+      if (x.separar) { await aplicarSeparar(x, fazendas, feitos, rels); continue; }
       const M = x.mapa || {}, troca = function (s) { return Object.prototype.hasOwnProperty.call(M, s) ? M[s] : s; };
       const ids = {};
       for (const r of rels) {
@@ -328,7 +361,7 @@
         try { f.talhoes = JSON.parse(f.talhoes); } catch (e) { f.talhoes = null; }
       }
     });
-    await aplicarRenomeios(r.renomeios || []).catch(function () {});
+    await aplicarRenomeios(r.renomeios || [], dados.fazendas).catch(function () {});
     aplicarFila(dados, await filaCad());   // o que foi feito sem internet e ainda não subiu continua aparecendo
     await DB.cfg('cadastro', dados);
     emitir({ tipo: 'cadastro' });
