@@ -1,6 +1,6 @@
 /* ============================================================
    altasoja.js — soja no celular do produtor e do consultor
-   1) Alerta durante o dia (seg–sex, 7h às 18h de MT, conferido a cada 15 min com Chicago e o dólar de agora):
+   1) Alerta durante o dia (seg–sex, 7h às 18h de MT, conferido a cada 5 min com Chicago e o dólar de agora):
       quando o futuro 30/04 passa o maior valor dos últimos 30 dias, avisa UMA vez naquele dia
         📈 Soja futuro 30/04 em alta: R$ 125,10 — maior valor dos últimos 30 dias
       Em outro dia só avisa de novo se passar R$ 1,00 acima do último alerta.
@@ -18,11 +18,12 @@
 import { calibracao, calibrado, futuroAgora, geocodificar, km, mercadoGeral } from './mercado.js';
 import { naBolivia } from './bolivia.js';
 import { enviarParaConta } from './push.js';
-import { avisar } from './avisos.js';
+import { guardarAviso } from './avisos.js';
 import { donosDe } from './equipe.js';
 import { resumosDe, lerResumo } from './resumokml.js';
 
-const CHAVE = 'alta:soja';
+const CHAVE = 'alta:soja', CHAVE_FILA = 'alta:fila';
+const POR_VEZ = 25;              // celulares por execução do cron (o Worker tem limite de requisições por execução)
 const DIAS = 30, MIN_HIST = 8;   // máxima de 30 dias; precisa de 8 fechamentos antes para comparar
 const HORA = 18;                 // resumo a partir das 18h de MT; alerta do futuro das 7h às 18h
 const PASSO = 1;                 // outro alerta do futuro (em outro dia) só R$ 1,00 acima do último
@@ -52,6 +53,8 @@ export function conferir(est, chave, dia, preco, inicio) {
 }
 
 export async function alertaAltaSoja(env, forcar, modo) {
+  // celulares que ficaram na fila: manda o próximo lote antes de qualquer outra coisa
+  if (!forcar) { const d = await drenarFila(env); if (d) return d; }
   const mt = new Date(Date.now() - 4 * 3600e3), hMT = mt.getUTCHours(), dsem = mt.getUTCDay();
   if (!forcar && (dsem === 0 || dsem === 6)) return { fim_de_semana: true };
   if (modo === 'alerta' || (!modo && hMT >= 7 && hMT < HORA)) return alertaFuturo(env, forcar);
@@ -81,8 +84,9 @@ async function alertaFuturo(env, forcar) {
         '\nChicago ' + num(fut.cbot, 2) + (fut.dolar ? ' · dólar ' + brl(fut.dolar) : ''), tag: 'alta-soja' };
     r.enviados = { portal: 0, consultor: 0, painel: 0 };
     const pontos = ((await calibracao(env)).pontos || []).map((p) => ({ municipio: p.municipio, lat: p.lat, lon: p.lon }));
-    await enviar(env, pontos, () => msg, r, forcar);
+    const fila = await enviar(env, pontos, () => msg, r, forcar);
     est.alerta_fut = { d: hoje, p: r2(fut.preco), em: r.em, enviados: r.enviados };
+    await guardarFila(env, 'alerta', fila);
   }
   est.alerta_status = Object.assign({}, r, { previa: undefined });
   await gravar(env, est);
@@ -122,7 +126,8 @@ async function resumoDoDia(env, forcar) {
   });
   res.regioes = pontos.filter((x) => x.r).map((x) => Object.assign({ municipio: x.municipio }, x.r));
   if (est.alerta_fut && est.alerta_fut.d === hoje) rFut.nova = true;   // já deu alerta hoje: o resumo também marca
-  await enviar(env, pontos.filter((x) => x.r), mensagemResumo(rFut, res.dolar, res.dia), res, forcar);
+  const fila = await enviar(env, pontos.filter((x) => x.r), mensagemResumo(rFut, res.dolar, res.dia), res, forcar);
+  await guardarFila(env, 'resumo', fila);
   est.dia = hoje; est.porto = ultPorto; est.resultado = Object.assign({}, res, { previa: undefined });   // a prévia (com nomes) não fica no status público
   await gravar(env, est);
   return res;
@@ -143,7 +148,50 @@ function mensagemResumo(rFut, dolar, dia) {
   };
 }
 
-// manda para o gerente/dono (portal) e o consultor; montar(regiões, fazendasPorRegião) devolve a mensagem
+/* Fila dos celulares: o envio de uma vez estourava o limite de requisições do Worker numa execução só
+   ("Too many subrequests", 07/12 e 08/12: nenhum celular recebeu). O histórico (sininho) é gravado na hora;
+   os celulares vão para config 'alta:fila' e saem em lotes de POR_VEZ aparelhos, um lote por execução do cron
+   (a cada 5 min, numa execução só da soja). As contagens de enviados e falhas entram no status conforme saem. */
+async function guardarFila(env, tipo, itens, antes) {
+  const v = { tipo, criado: antes ? antes.criado : new Date().toISOString(), total: antes ? antes.total : itens.length, itens };
+  await env.DB.prepare('INSERT INTO config (chave, valor) VALUES (?, ?) ON CONFLICT(chave) DO UPDATE SET valor = excluded.valor').bind(CHAVE_FILA, JSON.stringify(v)).run();
+}
+async function drenarFila(env) {
+  let f = null;
+  try { const r = await env.DB.prepare('SELECT valor FROM config WHERE chave = ?').bind(CHAVE_FILA).first(); f = r ? JSON.parse(r.valor) : null; } catch (e) { f = null; }
+  if (!f || !f.itens || !f.itens.length) return null;
+  const apagar = () => env.DB.prepare('DELETE FROM config WHERE chave = ?').bind(CHAVE_FILA).run();
+  if (Date.now() - Date.parse(f.criado) > 6 * 3600e3) { await apagar(); return { fila_vencida: f.itens.length }; }   // aviso velho não sai mais
+  const enviados = {}, falhas = {};
+  let gastos = 0, feitos = 0;
+  while (f.itens.length) {
+    const it = f.itens[0];
+    const c = await env.DB.prepare('SELECT COUNT(*) AS n FROM push_assinaturas WHERE usuario_id = ?').bind(it.para).first().catch(() => null);
+    const n = Number((c && c.n) || 0);
+    if (gastos && gastos + n > POR_VEZ) break;   // o próximo fica para a próxima execução
+    f.itens.shift(); feitos++; gastos += n;
+    if (!n) continue;
+    try { if (await enviarParaConta(env, it.para, it.msg, falhas)) enviados[it.k] = (enviados[it.k] || 0) + 1; }
+    catch (e) { const k = 'erro: ' + String((e && e.message) || e).slice(0, 80); falhas[k] = (falhas[k] || 0) + 1; }
+  }
+  // soma no status (sem nomes)
+  const est = await ler(env);
+  const soma = (alvo) => {
+    if (!alvo) return;
+    alvo.enviados = alvo.enviados || {};
+    Object.keys(enviados).forEach((k) => { alvo.enviados[k] = (alvo.enviados[k] || 0) + enviados[k]; });
+    if (alvo.diag) { alvo.diag.falhas = alvo.diag.falhas || {}; Object.keys(falhas).forEach((k) => { alvo.diag.falhas[k] = (alvo.diag.falhas[k] || 0) + falhas[k]; }); }
+    alvo.fila = { total: f.total, restam: f.itens.length, em: new Date().toISOString() };
+  };
+  if (f.tipo === 'resumo') soma(est.resultado);
+  else { soma(est.alerta_status); if (est.alerta_fut) { est.alerta_fut.enviados = est.alerta_fut.enviados || {}; Object.keys(enviados).forEach((k) => { est.alerta_fut.enviados[k] = (est.alerta_fut.enviados[k] || 0) + enviados[k]; }); } }
+  await gravar(env, est);
+  if (f.itens.length) await guardarFila(env, f.tipo, f.itens, f); else await apagar();
+  return { fila: f.tipo, lote: feitos, aparelhos: gastos, restam: f.itens.length, enviados, falhas };
+}
+
+// gerente/dono (portal), consultor (app) e painel; montar(regiões, fazendasPorRegião) devolve a mensagem.
+// O histórico (sininho) é gravado aqui; os celulares voltam numa lista para a fila.
 async function enviar(env, pontos, montar, res, forcar) {
   // fazendas e a região calibrada mais perto de cada uma (até 400 km, igual ao card de mercado)
   const { results: fzs } = await env.DB.prepare('SELECT id, nome, usuario_id, resumo, length(talhoes) AS kml_len, municipio, uf FROM fazendas').all();
@@ -160,7 +208,7 @@ async function enviar(env, pontos, montar, res, forcar) {
   }
   const { results: subs } = await env.DB.prepare('SELECT DISTINCT usuario_id FROM push_assinaturas').all();
   const temCelular = new Set((subs || []).map((x) => x.usuario_id));
-  const conta = (tipo) => { res.enviados[tipo] = (res.enviados[tipo] || 0) + 1; };
+  const fila = [];
   // contagens para conferir quem ficou de fora (sem nomes)
   const dg = res.diag = { fazendas: (fzs || []).length, fazendas_com_regiao: Object.keys(regiaoDe).length, regioes: pontos.length,
     portal: { acessos: 0, com_regiao: 0, com_celular: 0 }, app: { contas: 0, com_regiao: 0 }, painel: { contas: 0, com_regiao: 0, com_celular: 0 }, falhas: {} };
@@ -181,7 +229,8 @@ async function enviar(env, pontos, montar, res, forcar) {
       dg.portal.com_regiao++; if (temCelular.has('portal:' + a.id)) dg.portal.com_celular++;
       const para = 'portal:' + a.id, msg = Object.assign({}, montar(regs, null), { url: '/portal?avisos=1' });
       if (forcar) (res.previa = res.previa || []).push(Object.assign({ para: 'portal' }, msg));
-      if (await avisar(env, para, 'soja', msg, temCelular.has(para), dg.falhas)) conta('portal');
+      await guardarAviso(env, para, 'soja', msg);
+      if (temCelular.has(para)) fila.push({ para, k: 'portal', msg });
     } catch (e) { const k = 'erro: ' + String((e && e.message) || e).slice(0, 80); dg.falhas[k] = (dg.falhas[k] || 0) + 1; }
   }
   // 2) consultor (app de campo, com o aviso ligado): as regiões das fazendas da conta e da equipe
@@ -195,7 +244,7 @@ async function enviar(env, pontos, montar, res, forcar) {
       dg.app.com_regiao++;
       const msg = Object.assign({}, montar([...porReg.keys()], porReg), { url: '/' });
       if (forcar) (res.previa = res.previa || []).push(Object.assign({ para: 'consultor' }, msg));
-      if (await enviarParaConta(env, uid, msg, dg.falhas)) conta('consultor');
+      fila.push({ para: uid, k: 'consultor', msg });
     } catch (e) { const k = 'erro: ' + String((e && e.message) || e).slice(0, 80); dg.falhas[k] = (dg.falhas[k] || 0) + 1; }
   }
   // 3) painel (todas as contas: administrador, Adm de equipe e usuário comum; não o acesso só à Timeline):
@@ -210,9 +259,12 @@ async function enviar(env, pontos, montar, res, forcar) {
       dg.painel.com_regiao++; if (temCelular.has('painel:' + uid)) dg.painel.com_celular++;
       const para = 'painel:' + uid, msg = Object.assign({}, montar([...porReg.keys()], porReg), { url: '/admin?avisos=1' });
       if (forcar) (res.previa = res.previa || []).push(Object.assign({ para: 'painel' }, msg));
-      if (await avisar(env, para, 'soja', msg, temCelular.has(para), dg.falhas)) conta('painel');
+      await guardarAviso(env, para, 'soja', msg);
+      if (temCelular.has(para)) fila.push({ para, k: 'painel', msg });
     } catch (e) { const k = 'erro: ' + String((e && e.message) || e).slice(0, 80); dg.falhas[k] = (dg.falhas[k] || 0) + 1; }
   }
+  res.fila = { total: fila.length, restam: fila.length };
+  return fila;
 }
 
 export async function statusAlta(env) {
