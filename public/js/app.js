@@ -284,6 +284,19 @@
   /* Visita nova na mesma conversa: antes do 1º registro pergunta a safra (primeiro) e o motivo da visita.
      Texto pode cancelar (a mensagem continua no campo); foto/vídeo/áudio não têm "cancelar" para o
      arquivo não se perder. Várias fotos de uma vez esperam a mesma resposta. */
+  // visitas programadas por colegas da equipe para a fazenda (hoje ou atrasadas): quem começa a visita escolhe se é uma delas
+  function progEquipe(fid) { try { return (fid && window.Agro && Agro.programadasEquipe) ? Agro.programadasEquipe(fid) : []; } catch (e) { return []; } }
+  function opcoesProgEq(l) {
+    return '<option value="">Não, é outra visita</option>' + l.map(function (x) { return '<option value="' + esc(x.v) + '">' + esc(x.txt) + '</option>'; }).join('');
+  }
+  function preencherProgEq(rel) {
+    const cx = $('#fProgEq'), sel = $('#fProgEqSel');
+    if (!cx || !sel) return;
+    const l = (rel && rel.id) ? [] : progEquipe($('#fFazendaSel').value);
+    cx.classList.toggle('oculto', !l.length);
+    sel.innerHTML = l.length ? opcoesProgEq(l) : '';
+  }
+
   let perguntaVisita = null;
   function perguntarNovaVisita(base, podeCancelar) {
     if (perguntaVisita) return perguntaVisita;
@@ -293,7 +306,7 @@
       const atual = sp(base.safra || dados.safra_atual || '');
       const nomes = (dados.safras || []).map(function (x) { return sp(x.nome); }).filter(Boolean);
       if (atual && nomes.indexOf(atual) < 0) nomes.unshift(atual);
-      const motivos = {};
+      const motivos = {}, pe = progEquipe(base.fazenda_id);
       (st.visitas || []).forEach(function (v) { if (v.servico) motivos[v.servico] = 1; });
       const veu = document.createElement('div'); veu.className = 'veu';
       const folha = document.createElement('div'); folha.className = 'folha';
@@ -305,12 +318,15 @@
         '<div class="campo"><label>Motivo da visita</label><input id="nvMotivo" list="nvMotivos" autocomplete="off" placeholder="' +
           esc(base.servico ? 'Ex.: ' + base.servico : 'Ex.: Avaliação de emergência, aplicação, monitoramento') + '">' +
           '<datalist id="nvMotivos">' + Object.keys(motivos).map(function (m) { return '<option value="' + esc(m) + '">'; }).join('') + '</datalist></div>' +
+        (pe.length ? '<div class="campo"><label>Visita programada de um colega</label><select id="nvProgEq">' + opcoesProgEq(pe) + '</select>' +
+          '<div style="font-size:12.5px;color:#667781;margin-top:5px">Escolha só se esta visita é a que o colega programou.</div></div>' : '') +
         '<button class="btn" id="nvOk">Começar a visita</button>' +
         (podeCancelar ? '<button class="btn secundario" id="nvNao">Cancelar</button>' : '');
       veu.appendChild(folha); document.body.appendChild(veu); medirAltura();
       const fim = function (r) { veu.remove(); folha.remove(); perguntaVisita = null; ok(r); };
       folha.querySelector('#nvOk').onclick = function () {
-        fim({ safra: folha.querySelector('#nvSafra').value || base.safra || '', servico: folha.querySelector('#nvMotivo').value.trim() || base.servico || '' });
+        const pq = folha.querySelector('#nvProgEq');
+        fim({ safra: folha.querySelector('#nvSafra').value || base.safra || '', servico: folha.querySelector('#nvMotivo').value.trim() || base.servico || '', lemb_equipe: pq ? pq.value : '' });
       };
       const nao = folha.querySelector('#nvNao'); if (nao) nao.onclick = function () { fim(null); };
       setTimeout(function () { const m = folha.querySelector('#nvMotivo'); if (m) m.focus(); }, 200);
@@ -335,6 +351,7 @@
       data_inicio: hojeISO(), data_fim: hojeISO(), observacoes: '',
       status: 'rascunho', criado_em: new Date().toISOString()
     };
+    if (resp.lemb_equipe) novo.lemb_equipe = resp.lemb_equipe;
     await DB.put('relatorios', novo);
     await DB.cfg('ultimo', novo.id);
     st.rel = novo;
@@ -716,6 +733,8 @@
     }, extras || {});
     if (blob) await DB.salvarMidia(item.id, blob);
     await DB.put('itens', item);
+    // 1º registro na fazenda hoje: dá baixa na visita programada (calendário)
+    try { if (window.Agro && Agro.baixaVisita) Agro.baixaVisita(alvo); } catch (e) { /* o registro já foi salvo */ }
     return item;
   }
 
@@ -2042,6 +2061,7 @@
     $('#fServico').value = rel.servico || '';
     Conta.preencherSelecoes();
     $('#tituloTelaRel').textContent = rel.id ? 'Editar relatório' : 'Novo relatório';
+    preencherProgEq(rel);
     $('#btnApagarRel').classList.toggle('oculto', !rel.id);
   }
 
@@ -2077,6 +2097,8 @@
       status: base.status || 'rascunho',
       criado_em: base.criado_em || new Date().toISOString()
     });
+    const pqs = $('#fProgEqSel');
+    if (!base.id && pqs && !$('#fProgEq').classList.contains('oculto') && pqs.value) rel.lemb_equipe = pqs.value;
     await DB.put('relatorios', rel);
     relEdicao = null;
     fechar('telaRel');
@@ -2644,6 +2666,7 @@
     };
     $('#btnAjustes').onclick = async function () { await carregarCfg(); abrir('telaAjustes'); };
     $('#btnNovoRel').onclick = function () { relEdicao = {}; preencherFormulario({}); abrir('telaRel'); };
+    $('#fFazendaSel').addEventListener('change', function () { preencherProgEq(relEdicao); });   // visitas programadas dos colegas para a fazenda escolhida
     ligarBuscaLista();
     $('#btnSalvarRel').onclick = salvarRelatorio;
     $('#btnSalvarCfg').onclick = salvarCfg;
