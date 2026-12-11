@@ -9,7 +9,7 @@
    ============================================================ */
 
 import { listarChuva } from './chuvatalhao.js';
-import { contaTitular, contasDoAdmin, donosDe } from './equipe.js';
+import { contaTitular, contasDoAdmin, donosDe, equipeDe } from './equipe.js';
 import { mapaGrupos } from './estoquegrupo.js';
 import { novoId } from './auth.js';
 import { safraAtual, safraPadrao } from './safras.js';
@@ -142,6 +142,8 @@ async function colunasCiclos(env) {
                    // visitas frequentes: repete a cada N dias a partir de data (até "ate"); feitos/pular = listas JSON de dias
                    'lembretes_agro ADD COLUMN repetir INTEGER DEFAULT 0', "lembretes_agro ADD COLUMN ate TEXT DEFAULT ''",
                    "lembretes_agro ADD COLUMN feitos TEXT DEFAULT ''", "lembretes_agro ADD COLUMN pular TEXT DEFAULT ''",
+                   // baixa pela visita feita na fazenda: { "dia da visita programada": { rel, d (dia da visita), por } } ou { nao: dia } (desmarcada)
+                   "lembretes_agro ADD COLUMN baixas TEXT DEFAULT ''",
                    // entrada do estoque em dólar: valor na moeda lançada e o dólar usado (valor continua em R$)
                    'estoque_agro ADD COLUMN moeda TEXT', 'estoque_agro ADD COLUMN valor_moeda REAL', 'estoque_agro ADD COLUMN cambio REAL']) {
     try { await env.DB.prepare('ALTER TABLE ' + c).run(); } catch (e) { /* já existe */ }
@@ -270,6 +272,30 @@ export async function salvarModulos(env, b) {
 const txt = (v, max) => String(v == null ? '' : v).trim().slice(0, max || 200);
 const num = (v) => { const n = Number(String(v == null ? '' : v).replace(',', '.')); return Number.isFinite(n) ? n : 0; };
 const dia = (v) => { const s = String(v || '').trim(); return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : ''; };
+// visitas programadas: baixas pela visita feita ({ dia: {rel, d, por} | {nao: dia} }) e dias das séries
+function lerBaixas(v) { let o = v; if (typeof o === 'string') { try { o = JSON.parse(o || '{}'); } catch (e) { o = {}; } } return o && typeof o === 'object' && !Array.isArray(o) ? o : {}; }
+function baixasLimpa(v) {
+  const o = lerBaixas(v), out = {};
+  Object.keys(o).filter((k) => dia(k)).sort().slice(-200).forEach((k) => {
+    const x = o[k] || {};
+    out[k] = x.nao ? { nao: dia(x.nao) } : { rel: txt(x.rel, 60), d: dia(x.d), por: txt(x.por, 80) };
+  });
+  return Object.keys(out).length ? JSON.stringify(out) : '';
+}
+function listaDiasJ(v) { let a = v; if (typeof a === 'string') { try { a = JSON.parse(a || '[]'); } catch (e) { a = []; } } return Array.isArray(a) ? a.filter((x) => dia(x)) : []; }
+const somaDiasL = (iso, n) => { const t = new Date(iso + 'T12:00:00Z'); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10); };
+// ocorrência pendente de uma visita programada até o dia "ate": a do próprio dia ou a atrasada
+// (visita de um dia: a data, se não foi feita; série: a do dia ou a última que passou, se não foi feita nem pulada)
+export function ocorrPendente(l, ate) {
+  const n = Number(l.repetir) || 0;
+  if (!n) return !Number(l.feito) && l.data <= ate ? l.data : '';
+  if (!l.data || l.data > ate) return '';
+  const fim = l.ate && l.ate < ate ? l.ate : ate;
+  const k = Math.floor(Math.round((Date.parse(fim + 'T12:00:00Z') - Date.parse(l.data + 'T12:00:00Z')) / 864e5) / n);
+  if (k < 0) return '';
+  const d = somaDiasL(l.data, k * n);
+  return listaDiasJ(l.feitos).indexOf(d) < 0 && listaDiasJ(l.pular).indexOf(d) < 0 ? d : '';
+}
 
 // talhões salvos pelo consultor (nome → true = inteiro, false = parcial) que têm plantio por dia da fazenda:
 // inteiro completa o que falta com um ajuste na data de plantio; parcial tira o ajuste. Talhão sem lançamento da fazenda não muda.
@@ -894,16 +920,58 @@ export async function rotasAgro(env, req, me, rota, url) {
     const dias = (v) => { let a = v; if (typeof a === 'string') { try { a = JSON.parse(a || '[]'); } catch (e) { a = []; } }
       return JSON.stringify([...new Set((Array.isArray(a) ? a : []).map(dia).filter(Boolean))].sort().slice(-400)); };
     const ate = rep ? dia(b.ate) : '';
-    await env.DB.prepare(`INSERT INTO lembretes_agro (id, usuario_id, fazenda_id, tipo, titulo, data, hora, obs, feito, responsavel, repetir, ate, feitos, pular) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+    // baixas pela visita feita (app novo); versão antiga não manda o campo e não mexe nele
+    const temBx = Object.prototype.hasOwnProperty.call(b, 'baixas'), bx = temBx ? baixasLimpa(b.baixas) : '';
+    await env.DB.prepare(`INSERT INTO lembretes_agro (id, usuario_id, fazenda_id, tipo, titulo, data, hora, obs, feito, responsavel, repetir, ate, feitos, pular, baixas) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
         ON CONFLICT(id) DO UPDATE SET fazenda_id = excluded.fazenda_id, tipo = excluded.tipo, titulo = excluded.titulo, data = excluded.data,
           hora = excluded.hora, obs = excluded.obs, responsavel = excluded.responsavel,
           feito = CASE WHEN ? = 0 AND lembretes_agro.repetir > 0 THEN lembretes_agro.feito ELSE excluded.feito END,
           repetir = CASE WHEN ? = 1 THEN excluded.repetir ELSE lembretes_agro.repetir END, ate = CASE WHEN ? = 1 THEN excluded.ate ELSE lembretes_agro.ate END,
-          feitos = CASE WHEN ? = 1 THEN excluded.feitos ELSE lembretes_agro.feitos END, pular = CASE WHEN ? = 1 THEN excluded.pular ELSE lembretes_agro.pular END
+          feitos = CASE WHEN ? = 1 THEN excluded.feitos ELSE lembretes_agro.feitos END, pular = CASE WHEN ? = 1 THEN excluded.pular ELSE lembretes_agro.pular END,
+          baixas = CASE WHEN ? = 1 THEN excluded.baixas ELSE lembretes_agro.baixas END
         WHERE lembretes_agro.usuario_id = excluded.usuario_id`)
       .bind(id, me.id, fid, b.tipo === 'lembrete' ? 'lembrete' : 'visita', txt(b.titulo, 120), data, hora, txt(b.obs, 500), rep ? 0 : (b.feito ? 1 : 0), txt(b.responsavel, 80),
-        rep, ate, rep ? dias(b.feitos) : '', rep ? dias(b.pular) : '', temRep ? 1 : 0, temRep ? 1 : 0, temRep ? 1 : 0, temRep ? 1 : 0, temRep ? 1 : 0).run();
+        rep, ate, rep ? dias(b.feitos) : '', rep ? dias(b.pular) : '', bx, temRep ? 1 : 0, temRep ? 1 : 0, temRep ? 1 : 0, temRep ? 1 : 0, temRep ? 1 : 0, temBx ? 1 : 0).run();
     return json({ ok: true, id });
+  }
+  /* visitas programadas dos colegas de equipe, nas fazendas que esta conta usa, para hoje ou atrasadas:
+     quem vai na fazenda pode dizer que a visita dele é aquela (só aí a programada do colega dá baixa) */
+  if (rota === '/api/agro/lembretes/equipe' && req.method === 'GET') {
+    const eq = await equipeDe(env, me.id).catch(() => ({ ids: [me.id] }));
+    const outros = (eq.ids || []).filter((x) => x !== me.id);
+    if (!outros.length) return json({ ok: true, programadas: [] });
+    const donos = await donosDe(env, me.id);
+    const hojeL = dia(url.searchParams.get('hoje')) || new Date(Date.now() - 4 * 3600e3).toISOString().slice(0, 10);
+    const { results } = await env.DB.prepare(`SELECT l.*, u.nome AS dono FROM lembretes_agro l LEFT JOIN usuarios u ON u.id = l.usuario_id
+        WHERE l.tipo = 'visita' AND l.usuario_id IN (${marcasDe(outros)}) AND l.data <= ?
+          AND l.fazenda_id IN (SELECT id FROM fazendas WHERE usuario_id IN (${marcasDe(donos)}))
+          AND (l.feito = 0 OR l.repetir > 0)`).bind(...outros, hojeL, ...donos).all().catch(() => ({ results: [] }));
+    const programadas = [];
+    for (const l of results || []) {
+      const dOc = ocorrPendente(l, hojeL);
+      if (!dOc) continue;
+      programadas.push({ id: l.id, dia: dOc, hora: l.hora || '', titulo: l.titulo || '', responsavel: l.responsavel || '', fazenda_id: l.fazenda_id, dono: l.dono || 'colega' });
+    }
+    return json({ ok: true, programadas });
+  }
+  // a visita de hoje foi a visita programada de um colega: dá baixa naquela ocorrência (só colega da equipe e fazenda que esta conta usa)
+  if (rota === '/api/agro/lembrete/baixa-equipe' && req.method === 'POST') {
+    const b = await req.json();
+    const l = await env.DB.prepare('SELECT * FROM lembretes_agro WHERE id = ?').bind(txt(b.id, 60)).first();
+    if (!l || l.tipo !== 'visita') return json({ ok: true, ignorado: 'visita programada não encontrada' });
+    const eq = await equipeDe(env, me.id).catch(() => ({ ids: [me.id] }));
+    if (!(eq.ids || []).includes(l.usuario_id) || !l.fazenda_id || !(await fazendaDoUsuario(env, me.id, l.fazenda_id))) return json({ erro: 'sem acesso a esta visita' }, 403);
+    const dOc = dia(b.dia), dVis = dia(b.d) || dOc;
+    if (!dOc) return json({ erro: 'informe o dia' }, 400);
+    const quem = await env.DB.prepare('SELECT nome FROM usuarios WHERE id = ?').bind(me.id).first().catch(() => null);
+    const bxs = lerBaixas(l.baixas); bxs[dOc] = { rel: txt(b.rel, 60), d: dVis, por: txt((quem && quem.nome) || '', 80) };
+    if (Number(l.repetir) > 0) {
+      const fe = listaDiasJ(l.feitos); if (fe.indexOf(dOc) < 0) fe.push(dOc);
+      await env.DB.prepare('UPDATE lembretes_agro SET feitos = ?, baixas = ? WHERE id = ?').bind(JSON.stringify(fe.sort().slice(-400)), baixasLimpa(bxs), l.id).run();
+    } else if (l.data === dOc) {
+      await env.DB.prepare('UPDATE lembretes_agro SET feito = 1, baixas = ? WHERE id = ?').bind(baixasLimpa(bxs), l.id).run();
+    } else return json({ ok: true, ignorado: 'dia não confere' });
+    return json({ ok: true });
   }
   if (rota === '/api/agro/lembrete/apagar' && req.method === 'POST') {
     const b = await req.json();

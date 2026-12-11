@@ -147,7 +147,8 @@
         ST.mod.recomendacoes ? chamar('/api/agro/estoque').catch(function () { return null; }) : null,
         ST.mod.plantio ? chamar('/api/agro/colheita').catch(function () { return null; }) : null,
         ST.mod.plantio ? chamar('/api/agro/ciclos').catch(function () { return null; }) : null,
-        chamar('/api/agro/lembretes').catch(function () { return null; })
+        chamar('/api/agro/lembretes').catch(function () { return null; }),
+        chamar('/api/agro/lembretes/equipe?hoje=' + hoje()).catch(function () { return null; })
       ]);
       if (ST.fila.length) return false;
       if (tudo[0]) ST.plantio = tudo[0].plantio || [];
@@ -157,6 +158,7 @@
       if (tudo[4]) ST.colheita = tudo[4].colheita || [];
       if (tudo[5]) { ST.ciclos = tudo[5].ciclos || []; if (tudo[5].regra) ST.regra = tudo[5].regra; IDX = null; }
       if (tudo[6]) ST.lembretes = tudo[6].lembretes || [];
+      if (tudo[7]) ST.lembEquipe = tudo[7].programadas || [];
       gravar(); atualizarSino(); avisarLembretesHoje();
       if (tudo[5]) await baixarCat(tudo[5].versao_cat);
       return true;
@@ -1207,8 +1209,12 @@
     });
     Object.keys(gc).forEach(function (k) { gc[k].txt = 'Colheita prevista · ' + gc[k].mat; ev.push(gc[k]); });
     // visitas feitas = relatórios de visita guardados no aparelho, no dia da visita
+    // visita feita que deu baixa numa programada do mesmo dia aparece numa linha só (a da programada)
+    var naProg = {};
+    (ST.lembretes || []).forEach(function (l) { var bx = lerBx(l); Object.keys(bx).forEach(function (oc) { if (bx[oc] && bx[oc].rel && bx[oc].d === oc) naProg[bx[oc].rel + '|' + oc] = 1; }); });
     (VISITAS || []).forEach(function (v) {
       if (fid !== '*' && v.fazenda_id !== fid) return;
+      if (naProg[v.id + '|' + v.d]) return;
       ev.push({ d: v.d, k: 'rel', v: v, txt: 'Visita feita' + (v.fazenda ? ' · ' + v.fazenda : '') });
     });
     // visitas e lembretes programados (os sem fazenda aparecem em qualquer fazenda)
@@ -1279,7 +1285,12 @@
     var lv = es.filter(function (e) { return e.k === 'lemb' && e.l.tipo === 'visita'; }), ll = es.filter(function (e) { return e.k === 'lemb' && e.l.tipo !== 'visita'; }), vf = es.filter(function (e) { return e.k === 'rel'; });
     if (ap.length) { var c = ap.map(corEv).sort(function (a, b) { return (PESO[b] || 0) - (PESO[a] || 0); })[0]; h += '<span class="c-' + c + '">' + ICO_PULV + '</span>'; }
     if (co.length) h += '<span class="c-colh">' + ICO_COLH + '</span>';
-    if (lv.length) h += '<span class="c-vis' + (lv.every(function (e) { return e.l.feito; }) ? ' feito' : '') + '">' + ICO_VIS + '</span>';
+    if (lv.length) {
+      var lvPend = lv.filter(function (e) { return !e.l.feito; }), lvVis = lv.filter(function (e) { return e.l.feito && bxDe(e.l); });
+      if (lvPend.some(function (e) { return atrasoDe(e.l) > 0; })) h += '<span class="c-venc">' + ICO_VIS + '</span>';
+      else if (!lvPend.length && lvVis.length) h += '<span class="c-visf">' + ICO_VIS + '</span>';
+      else h += '<span class="c-vis' + (!lvPend.length ? ' feito' : '') + '">' + ICO_VIS + '</span>';
+    }
     if (ll.length) h += '<span class="c-lem' + (ll.every(function (e) { return e.l.feito; }) ? ' feito' : '') + '">' + ICO_LEM + '</span>';
     if (vf.length) h += '<span class="c-visf">' + ICO_VIS + '</span>';
     return h;
@@ -1294,9 +1305,17 @@
     }
     if (e.k === 'lemb') {
       var l = e.l, vis = l.tipo === 'visita', fl = l.fazenda_id ? cadFazDe(l.fazenda_id) : null;
-      var lv = esc(l.id) + '|' + l.data, nr = Number(l.repetir) || 0;
-      return '<div class="ag-alerta c-' + (vis ? 'vis' : 'lem') + (l.feito ? ' feito' : '') + '" data-a="editlemb" data-v="' + lv + '"><div class="ag-ai c-' + (vis ? 'vis' : 'lem') + '">' + (vis ? ICO_VIS : ICO_LEM) + '</div>' +
-        '<div class="ag-ac"><b>' + esc(e.txt) + '</b>' + (l.feito ? ' <span class="badge">feito</span>' : '') +
+      var lv = esc(l.id) + '|' + l.data, nr = Number(l.repetir) || 0, bxl = l.feito ? bxDe(l) : null, atr = !l.feito ? atrasoDe(l) : 0;
+      if (bxl) {   // feita pela visita registrada na fazenda: uma linha só, com o relatório
+        var vr = (VISITAS || []).filter(function (x) { return x.id === bxl.rel; })[0];
+        return '<div class="ag-alerta c-visf" data-a="editlemb" data-v="' + lv + '"><div class="ag-ai c-visf">' + ICO_VIS + '</div>' +
+          '<div class="ag-ac"><b>' + esc(e.txt) + '</b> <span class="badge">feita</span>' +
+          '<span>' + (l.hora ? 'programada ' + esc(l.hora) + ' · ' : '') + (bxl.d && bxl.d !== l.data ? 'feita em ' + curta(bxl.d) : 'visita registrada') + (bxl.por ? ' por ' + esc(bxl.por) : '') +
+            (vis && l.titulo ? ' · ' + esc(l.titulo) : '') + (vr && vr.servico ? '<br>' + esc(vr.servico) : '') + (l.responsavel ? (vr && vr.servico ? ' · ' : '<br>') + '👤 ' + esc(l.responsavel) : '') + '</span></div>' +
+          (vr ? '<button class="ag-peq" data-a="abrirvis" data-v="' + esc(vr.id) + '">Abrir</button>' : '') + '</div>';
+      }
+      return '<div class="ag-alerta c-' + (atr ? 'venc' : vis ? 'vis' : 'lem') + (l.feito ? ' feito' : '') + '" data-a="editlemb" data-v="' + lv + '"><div class="ag-ai c-' + (atr ? 'venc' : vis ? 'vis' : 'lem') + '">' + (vis ? ICO_VIS : ICO_LEM) + '</div>' +
+        '<div class="ag-ac"><b>' + esc(e.txt) + '</b>' + (l.feito ? ' <span class="badge">feito</span>' : '') + (atr ? ' <span class="badge">atrasada ' + atr + (atr === 1 ? ' dia' : ' dias') + '</span>' : '') +
         '<span>' + (l.hora ? '🕘 ' + esc(l.hora) + ' · ' : '') + (vis && l.titulo ? esc(l.titulo) : (!vis && fl ? esc(fl.nome) : (vis ? 'visita programada' : 'lembrete'))) + (l.obs ? ' · ' + esc(l.obs) : '') +
           (l.responsavel ? '<br>👤 ' + esc(l.responsavel) : '') + (nr ? '<br>🔁 a cada ' + nr + (nr === 1 ? ' dia' : ' dias') + (l.ate ? ' até ' + curta(l.ate) : '') : '') +
           (l.hora && !l.feito ? '<br>🔔 avisa de manhã e às ' + esc(horaMenos2(l.hora)) : '') + '</span></div>' +
@@ -1336,6 +1355,11 @@
     var jaS = {}, pl = lembOcorr(hoje(), addDias(hoje(), 400)).filter(function (l) { return !l.feito && (todas || !l.fazenda_id || l.fazenda_id === R.faz); })
       .sort(function (a, b) { return (a.data + (a.hora || '')) < (b.data + (b.hora || '')) ? -1 : 1; })
       .filter(function (l) { if (jaS[l.id]) return false; jaS[l.id] = 1; return true; }).slice(0, 6);   // visita frequente: só a próxima de cada uma
+    var atrs = lembOcorr(addDias(hoje(), -400), addDias(hoje(), -1)).filter(function (l) { return atrasoDe(l) > 0 && (todas || l.fazenda_id === R.faz); })
+      .sort(function (a, b) { return a.data < b.data ? -1 : 1; });
+    if (atrs.length) h += '<h2>Visitas atrasadas</h2>' + atrs.map(function (l) {
+      return '<div class="ag-quando">' + dataBR(l.data).slice(0, 5) + ' · atrasada</div>' + linhaEvento({ d: l.data, k: 'lemb', l: l, txt: txtLemb(l) }, todas);
+    }).join('');
     if (pl.length) h += '<h2>Próximas visitas e lembretes</h2>' + pl.map(function (l) {
       return '<div class="ag-quando">' + dataBR(l.data).slice(0, 5) + ' · ' + quandoTxt(l.data).replace('atrasada', 'há') + '</div>' + linhaEvento({ d: l.data, k: 'lemb', l: l, txt: txtLemb(l) }, todas);
     }).join('');
@@ -1378,8 +1402,68 @@
     });
     return out;
   }
+  /* ----- baixa da visita programada pela visita feita na fazenda -----
+     O 1º registro (foto, áudio, vídeo ou texto) na conversa de uma fazenda, num dia, dá baixa nas visitas
+     programadas DESTA conta para aquela fazenda: a do dia e as atrasadas (sem limite de dias; numa visita
+     frequente, a do dia ou a última que passou). Visita programada para depois não muda. Desmarcada à mão
+     ("não feita") não volta a dar baixa sozinha naquele mesmo dia. Visita de colega da equipe só dá baixa
+     se ele escolher, ao começar a visita, que ela é a programada (programadasEquipe / baixa-equipe). */
+  function lerBx(l) { var o = l && l.baixas; if (typeof o === 'string') { try { o = JSON.parse(o || '{}'); } catch (e) { o = {}; } } return o && typeof o === 'object' && !Array.isArray(o) ? o : {}; }
+  // baixa pela visita (com relatório) da ocorrência l.data, ou null
+  function bxDe(l) { var x = lerBx(l)[l.data]; return x && x.rel ? x : null; }
+  function ocorrPend(l, ate) {
+    var n = Number(l.repetir) || 0;
+    if (!n) return !Number(l.feito) && l.data <= ate ? l.data : '';
+    if (!l.data || l.data > ate) return '';
+    var fim = l.ate && l.ate < ate ? l.ate : ate, k = Math.floor(diasEntre(l.data, fim) / n);
+    if (k < 0) return '';
+    var d = addDias(l.data, k * n);
+    return lstDias(l.feitos).indexOf(d) < 0 && lstDias(l.pular).indexOf(d) < 0 ? d : '';
+  }
+  // visita atrasada: a de um dia que passou sem baixa; na série, só a última que passou (a seguinte ainda não chegou)
+  function atrasoDe(l) {
+    if (l.tipo !== 'visita' || l.feito || !(l.data < hoje())) return 0;
+    var n = Number(l.repetir) || 0;
+    if (n && addDias(l.data, n) < hoje() && (!l.ate || addDias(l.data, n) <= l.ate)) return 0;
+    return diasEntre(l.data, hoje());
+  }
+  var BAIXA_FEITA = {};   // visita (relatório) + dia já conferidos nesta abertura do app
+  function baixaVisita(rel) {
+    if (!rel || !rel.fazenda_id) return;
+    var d = hoje(), k = rel.id + '|' + d;
+    if (BAIXA_FEITA[k]) return;
+    BAIXA_FEITA[k] = 1;
+    var nomes = [];
+    (ST.lembretes || []).slice().forEach(function (l) {
+      if (l.tipo !== 'visita' || l.fazenda_id !== rel.fazenda_id) return;
+      var oc = ocorrPend(l, d), bx = lerBx(l);
+      if (!oc || (bx[oc] && bx[oc].nao === d)) return;
+      bx[oc] = { rel: rel.id, d: d, por: '' };
+      var nl = Object.assign({}, l, { baixas: bx });
+      if (Number(l.repetir) > 0) nl.feitos = lstDias(l.feitos).concat([oc]); else nl.feito = 1;
+      salvarLemb(nl);
+      nomes.push(oc === d ? 'de hoje' : 'de ' + curta(oc));
+    });
+    // visita programada de um colega escolhida ao começar a visita
+    if (rel.lemb_equipe && !BAIXA_FEITA['eq|' + rel.id]) {
+      BAIXA_FEITA['eq|' + rel.id] = 1;
+      var p = String(rel.lemb_equipe).split('|');
+      if (p[0] && p[1]) {
+        enfileirar('/api/agro/lembrete/baixa-equipe', { id: p[0], dia: p[1], rel: rel.id, d: d });
+        ST.lembEquipe = (ST.lembEquipe || []).filter(function (x) { return !(x.id === p[0] && x.dia === p[1]); }); gravar();
+      }
+    }
+    if (nomes.length) toast('✓ Visita programada ' + nomes.join(', ') + ' à ' + (rel.fazenda || 'fazenda') + ' marcada como feita', 4500);
+  }
+  // visitas programadas dos colegas para esta fazenda (hoje ou atrasadas), para quem começa a visita escolher
+  function programadasEquipe(fid) {
+    return (ST.lembEquipe || []).filter(function (x) { return x.fazenda_id === fid && x.dia <= hoje(); })
+      .map(function (x) { return { v: x.id + '|' + x.dia, txt: 'Visita de ' + (x.dono || 'colega') + ' · ' + curta(x.dia) + (x.hora ? ' ' + x.hora : '') + (x.titulo ? ' · ' + x.titulo : '') + (x.dia < hoje() ? ' (atrasada ' + diasEntre(x.dia, hoje()) + 'd)' : '') }; });
+  }
+
   function salvarLemb(l) {
     ST.lembretes = ST.lembretes || [];
+    l = Object.assign({}, l, { baixas: lerBx(l) });
     if (Number(l.repetir) > 0) l = Object.assign({}, l, { feito: 0, feitos: lstDias(l.feitos), pular: lstDias(l.pular), ate: l.ate || '' });
     else l = Object.assign({}, l, { repetir: 0, ate: '', feitos: [], pular: [] });
     var i = ST.lembretes.findIndex(function (x) { return x.id === l.id; });
@@ -1480,8 +1564,10 @@
       }
       if (m === 'feitooc') { salvarLemb(Object.assign({}, l, { feitos: feitosL.concat([dOc]) })); fim(); toast('Marcado como feito'); return; }
       if (m === 'desfeito') {
-        if (dOc) salvarLemb(Object.assign({}, l, { feitos: feitosL.filter(function (x) { return x !== dOc; }) }));
-        else salvarLemb(Object.assign({}, l, { feito: 0 }));
+        // baixa pela visita desmarcada: não volta a dar baixa sozinha hoje
+        var bxD = lerBx(l), kD = dOc || l.data; if (bxD[kD]) bxD[kD] = { nao: hoje() };
+        if (dOc) salvarLemb(Object.assign({}, l, { feitos: feitosL.filter(function (x) { return x !== dOc; }), baixas: bxD }));
+        else salvarLemb(Object.assign({}, l, { feito: 0, baixas: bxD }));
         fim(); return;
       }
       if (m !== 'ok') return;
@@ -2704,6 +2790,6 @@
     } catch (x) { /* nada a fazer */ }
   }
 
-  global.Agro = { ligar: ligar, atualizarModulos: atualizarModulos, assinarPush: assinarPush };
+  global.Agro = { ligar: ligar, atualizarModulos: atualizarModulos, assinarPush: assinarPush, baixaVisita: baixaVisita, programadasEquipe: programadasEquipe };
   document.addEventListener('DOMContentLoaded', function () { setTimeout(function () { ligar().catch(function (e) { falhaLigar(e); }); }, 400); });
 })(window);
