@@ -17,7 +17,7 @@ export async function garantirEquipe(env) {
   if (pronto) return;
   for (const sql of ['ALTER TABLE usuarios ADD COLUMN papel TEXT', 'ALTER TABLE usuarios ADD COLUMN cota INTEGER', 'ALTER TABLE usuarios ADD COLUMN equipe_id TEXT',
     'ALTER TABLE usuarios ADD COLUMN admin_ve INTEGER', 'ALTER TABLE usuarios ADD COLUMN leitor_de TEXT',
-    'ALTER TABLE usuarios ADD COLUMN documento TEXT']) {
+    'ALTER TABLE usuarios ADD COLUMN documento TEXT', 'ALTER TABLE usuarios ADD COLUMN equipe_todos INTEGER']) {
     try { await env.DB.prepare(sql).run(); } catch (e) { /* já existe */ }
   }
   try { await env.DB.prepare('CREATE INDEX IF NOT EXISTS usuarios_equipe ON usuarios (equipe_id)').run(); } catch (e) {}
@@ -27,13 +27,15 @@ export async function garantirEquipe(env) {
 // quem é a pessoa na equipe: { papel: 'adm' | 'comum' | null, adm_id, ids: contas cujos relatórios ela vê }
 export async function equipeDe(env, uid) {
   await garantirEquipe(env);
-  const u = await env.DB.prepare('SELECT id, papel, cota, equipe_id, COALESCE(admin,0) AS admin FROM usuarios WHERE id = ?').bind(uid).first();
+  const u = await env.DB.prepare('SELECT id, papel, cota, equipe_id, COALESCE(admin,0) AS admin, COALESCE(equipe_todos,0) AS todos FROM usuarios WHERE id = ?').bind(uid).first();
   if (!u) return { papel: null, adm_id: null, ids: [uid] };
   const admId = u.papel === 'adm' ? u.id : u.equipe_id || null;
   if (!admId) return { papel: null, adm_id: null, ids: [uid], cota: 0 };
   const { results } = await env.DB.prepare('SELECT id FROM usuarios WHERE id = ? OR equipe_id = ?').bind(admId, admId).all();
   const ids = [...new Set([admId, uid].concat((results || []).map((r) => r.id)))];
-  return { papel: u.papel === 'adm' ? 'adm' : 'comum', adm_id: admId, ids, cota: u.papel === 'adm' ? Number(u.cota) || 0 : 0 };
+  // equipe marcada "tudo em comum": todos os acessos veem os clientes e fazendas de toda a equipe, e o logo é o do Adm
+  const todos = u.papel === 'adm' ? !!Number(u.todos) : !!Number(((await env.DB.prepare('SELECT COALESCE(equipe_todos,0) AS t FROM usuarios WHERE id = ?').bind(admId).first()) || {}).t);
+  return { papel: u.papel === 'adm' ? 'adm' : 'comum', adm_id: admId, ids, todos, cota: u.papel === 'adm' ? Number(u.cota) || 0 : 0 };
 }
 
 // contas cujas fazendas (e o que foi lançado nelas: plantio, colheita, recomendações, estoque) esta conta usa:
@@ -43,9 +45,19 @@ export async function donosDe(env, uid) {
   try {
     const eq = await equipeDe(env, uid);
     if (eq.papel === 'adm') return eq.ids;
-    if (eq.papel === 'comum' && eq.adm_id) return [...new Set([uid, eq.adm_id])];
+    if (eq.papel === 'comum' && eq.adm_id) return eq.todos ? eq.ids : [...new Set([uid, eq.adm_id])];
   } catch (e) { /* sem equipe */ }
   return [uid];
+}
+
+// usuário comum de equipe "tudo em comum": o perfil (logo, empresa, cidade) do Adm e quando ele mudou; senão null
+export async function perfilDaEquipe(env, uid) {
+  try {
+    const eq = await equipeDe(env, uid);
+    if (eq.papel !== 'comum' || !eq.todos) return null;
+    const p = await env.DB.prepare('SELECT empresa, cidade, logo, atualizado_em FROM perfis WHERE usuario_id = ?').bind(eq.adm_id).first();
+    return p && p.logo ? p : null;
+  } catch (e) { return null; }
 }
 
 // conta cujo prazo e módulos valem para esta (o Adm da equipe, para o usuário comum)

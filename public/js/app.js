@@ -2990,7 +2990,8 @@
       atualizarSync();
       Sync.sincronizar();
     },
-    abrirRelatorio: function (id) { return abrirRelatorio(id); }   // o calendário abre a visita feita
+    abrirRelatorio: function (id) { return abrirRelatorio(id); },   // o calendário abre a visita feita
+    recarregarCfg: async function () { const c = await DB.cfg('servidor'); if (c) Object.assign(st.cfg, c); }   // logo da equipe trocado
   };
 
   document.addEventListener('DOMContentLoaded', init);
