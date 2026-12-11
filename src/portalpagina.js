@@ -253,7 +253,7 @@ ${DPG_CSS}
 .chv-bloco.cheia .chv-cheia-cab .chv-exp{width:34px;height:34px;background:transparent;color:#fff;border:1px solid rgba(255,255,255,.35);opacity:.8;display:grid;place-items:center;padding:0}
 .chv-bloco.cheia .chv-mapa{flex:1;height:auto}.chv-bloco.cheia .chv-escx{color:#DDE7E1}.chv-bloco.cheia .chv-fs{display:none}
 body.sem-rolar{overflow:hidden}
-.mapa-sat.mapa-cheia{position:fixed;inset:0;z-index:3000;height:auto;border-radius:0;border:0}
+.mapa-sat.mapa-cheia{position:fixed!important;top:0;left:0;right:0;bottom:0;z-index:3000;height:auto;border-radius:0;border:0}
 .mapa-fs{width:34px;height:34px;border-radius:4px;border:2px solid rgba(0,0,0,.2);background:#fff;color:#1B3A28;font-size:18px;line-height:1;padding:0;cursor:pointer;display:grid;place-items:center}
 .mapa-cheia .mapa-fs{width:42px;height:42px;font-size:20px;margin-top:calc(10px + env(safe-area-inset-top,0px))}
 .chv-pe b{color:var(--texto)}
