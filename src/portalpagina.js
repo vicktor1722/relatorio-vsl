@@ -253,6 +253,9 @@ ${DPG_CSS}
 .chv-bloco.cheia .chv-cheia-cab .chv-exp{width:34px;height:34px;background:transparent;color:#fff;border:1px solid rgba(255,255,255,.35);opacity:.8;display:grid;place-items:center;padding:0}
 .chv-bloco.cheia .chv-mapa{flex:1;height:auto}.chv-bloco.cheia .chv-escx{color:#DDE7E1}.chv-bloco.cheia .chv-fs{display:none}
 body.sem-rolar{overflow:hidden}
+.mapa-sat.mapa-cheia{position:fixed;inset:0;z-index:3000;height:auto;border-radius:0;border:0}
+.mapa-fs{width:34px;height:34px;border-radius:4px;border:2px solid rgba(0,0,0,.2);background:#fff;color:#1B3A28;font-size:18px;line-height:1;padding:0;cursor:pointer;display:grid;place-items:center}
+.mapa-cheia .mapa-fs{width:42px;height:42px;font-size:20px;margin-top:calc(10px + env(safe-area-inset-top,0px))}
 .chv-pe b{color:var(--texto)}
 .g2{display:grid;grid-template-columns:1fr 1fr;gap:8px}.g2 .campo{min-width:0}
 .pl-calc{font-size:12.5px;line-height:1.55;color:#1C2B23;background:#EEF6F0;border-radius:10px;padding:7px 10px;margin:-2px 0 10px}.pl-calc:empty{display:none}
@@ -489,11 +492,33 @@ body.sem-rolar{overflow:hidden}
     mapa.whenReady(ver); mapa.on('zoomend', ver);
   }
 
+  // botão de tela cheia no canto do mapa (sai pelo mesmo botão ou pela tecla Esc)
+  function botaoTelaCheia(m, el) {
+    var Fs = L.Control.extend({ options: { position: 'topright' }, onAdd: function () {
+      var b = L.DomUtil.create('button', 'mapa-fs');
+      b.type = 'button'; b.title = 'Tela cheia'; b.setAttribute('aria-label', 'Tela cheia'); b.textContent = '⛶';
+      L.DomEvent.disableClickPropagation(b);
+      b.onclick = function () {
+        var sim = !el.classList.contains('mapa-cheia');
+        el.classList.toggle('mapa-cheia', sim); document.body.classList.toggle('sem-rolar', sim);
+        b.textContent = sim ? '✕' : '⛶'; b.title = sim ? 'Sair da tela cheia' : 'Tela cheia'; b.setAttribute('aria-label', b.title);
+        if (sim) m.scrollWheelZoom.enable(); else m.scrollWheelZoom.disable();
+        setTimeout(function () { try { m.invalidateSize(); } catch (e) {} }, 60);
+      };
+      return b;
+    } });
+    new Fs().addTo(m);
+  }
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Escape') return;
+    var c = document.querySelector('.mapa-cheia .mapa-fs'); if (c) c.click();
+  });
   var CORES = ['#2E7D32', '#F9A825', '#1565C0', '#C62828', '#6A1B9A', '#00838F', '#EF6C00', '#558B2F', '#AD1457', '#4E342E'];
   // etiqueta (opcional): o que vai escrito dentro do talhão; sem ela, só o nome
   function desenharMapa(el, estilo, rotulo, etiqueta, clicar) {
     if (!window.L || !D.mapa || !D.mapa.features || !D.mapa.features.length) { el.innerHTML = '<div class="vazio" style="border:0">Mapa da fazenda ainda não cadastrado (KML).</div>'; return null; }
     var m = L.map(el, { scrollWheelZoom: false });
+    botaoTelaCheia(m, el);
     var esri = 'https://server.arcgisonline.com/ArcGIS/rest/services/';
     L.tileLayer(esri + 'World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, maxNativeZoom: 18, attribution: 'Imagens © Esri' }).addTo(m);
     var g = L.geoJSON(D.mapa);
@@ -1035,6 +1060,7 @@ body.sem-rolar{overflow:hidden}
 
   function pintar() {
     mapas.forEach(function (m) { try { m.remove(); } catch (e) {} }); mapas = [];
+    document.body.classList.remove('sem-rolar');
     if (eu.papel === 'operador') return vistaOperador();
     if (aba === 'inicio') vistaInicio();
     else if (aba === 'mapa') vistaMapas();
@@ -1044,8 +1070,10 @@ body.sem-rolar{overflow:hidden}
     else if (aba === 'clima') vistaClima();
     else {
       var seg = '<div class="seg apmodo"><button data-apm="ver" class="' + (apModo === 'ver' ? 'on' : '') + '">📋 Programação</button>' +
-        '<button data-apm="lancar" class="' + (apModo === 'lancar' ? 'on' : '') + '">✔ Lançar aplicação</button></div>';
+        '<button data-apm="lancar" class="' + (apModo === 'lancar' ? 'on' : '') + '">✔ Lançar aplicação</button>' +
+        '<button data-apm="cal" class="' + (apModo === 'cal' ? 'on' : '') + '">📅 Calendário</button></div>';
       if (apModo === 'lancar') listaAplic(abas() + seg);
+      else if (apModo === 'cal') vistaCalAplic(abas() + seg);
       else $('#conteudo').innerHTML = abas() + seg + ((D.blocos.proximas || '') + (D.blocos.aplicacoes || '') || '<div class="vazio">Nenhuma aplicação nesta safra ainda.</div>');
       document.querySelectorAll('[data-apm]').forEach(function (b) { b.onclick = function () { apModo = b.dataset.apm; pintar(); }; });
     }
@@ -1154,6 +1182,21 @@ body.sem-rolar{overflow:hidden}
   function ligarCal() {
     document.querySelectorAll('[data-dia]').forEach(function (b) { b.onclick = function () { CAL.sel = b.dataset.dia; pintar(); }; });
     document.querySelectorAll('[data-mes]').forEach(function (b) { b.onclick = function () { CAL.m += Number(b.dataset.mes); if (CAL.m < 0) { CAL.m = 11; CAL.y--; } if (CAL.m > 11) { CAL.m = 0; CAL.y++; } pintar(); }; });
+  }
+  // aba Aplicações → Calendário: datas das aplicações (previstas, atrasadas e feitas) e a lista das próximas
+  function vistaCalAplic(topo) {
+    var ev = eventosCal([]), hj = hoje();
+    if (!CAL.y) { CAL.y = Number(hj.slice(0, 4)); CAL.m = Number(hj.slice(5, 7)) - 1; CAL.sel = hj; }
+    var linha = function (e) {
+      var d = dif(e.d, hj), q = d < 0 ? 'atrasada ' + (-d) + (d === -1 ? ' dia' : ' dias') : d === 0 ? 'hoje' : d === 1 ? 'amanhã' : 'em ' + d + ' dias';
+      return '<div class="ev"><span class="k-' + e.k + '">' + ICO_PULV + '</span><div><b>' + dataBR(e.d) + ' · ' + esc(e.txt) + '</b> <span class="sem">(' + q + ')</span><small>' + esc(e.tal.join(', ')) + '</small></div></div>';
+    };
+    var atr = ev.filter(function (e) { return e.k === 'venc'; }).sort(function (a, b) { return a.d < b.d ? -1 : 1; });
+    var prox = ev.filter(function (e) { return e.k === 'prev' && e.d >= hj; }).sort(function (a, b) { return a.d < b.d ? -1 : 1; }).slice(0, 12);
+    $('#conteudo').innerHTML = topo + '<h2 class="talhao">Calendário<small>datas das aplicações</small></h2>' + calendario(ev, false) +
+      (atr.length ? '<h2 class="talhao">Atrasadas</h2>' + atr.map(linha).join('') : '') +
+      '<h2 class="talhao">Próximas aplicações</h2>' + (prox.length ? prox.map(linha).join('') : '<div class="sem" style="margin:0 2px 10px">Nenhuma aplicação prevista daqui para a frente.</div>');
+    ligarCal();
   }
   var MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
   function vistaColheita() {
