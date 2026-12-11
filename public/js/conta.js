@@ -112,7 +112,8 @@
             cidade: perfil.cidade || c.cidade || '',
             telefone: perfil.telefone || c.telefone || '',
             email: perfil.email || c.email || '',
-            logo: perfil.logo || c.logo || ''
+            logo: perfil.logo || c.logo || '',
+            logo_equipe: perfil.logo_equipe || c.logo_equipe || ''
           }));
         }
       } catch (e) { /* segue sem perfil */ }
@@ -151,7 +152,18 @@
     }
     renderCadastro();
     preencherSelecoes();
+    if (baixar && cadastro && cadastro.logo_equipe) logoDaEquipe(cadastro.logo_equipe).catch(function () {});
     return cadastro;
+  }
+
+  // equipe "tudo em comum": o relatório sai com o logo e a empresa do Adm; baixa de novo só quando ele muda
+  async function logoDaEquipe(marca) {
+    const c = (await DB.cfg('servidor')) || {};
+    if (c.logo_equipe === marca) return;
+    const perfil = await Sync.baixarPerfil();
+    if (!perfil || !perfil.logo) return;
+    await DB.cfg('servidor', Object.assign(c, { empresa: perfil.empresa || c.empresa || '', cidade: perfil.cidade || c.cidade || '', logo: perfil.logo, logo_equipe: marca }));
+    if (global.App && App.recarregarCfg) await App.recarregarCfg();
   }
 
   // atualização silenciosa ao voltar para o app, para vários celulares da mesma conta ficarem iguais

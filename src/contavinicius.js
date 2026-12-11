@@ -131,5 +131,26 @@ export async function migrarVinicius(env) {
 
 export async function statusMigraVinicius(env) {
   const c = await env.DB.prepare('SELECT valor FROM config WHERE chave = ?').bind(CHAVE_MIGRA).first().catch(() => null);
-  return c ? JSON.parse(c.valor) : { pendente: true };
+  const t = await env.DB.prepare('SELECT valor FROM config WHERE chave = ?').bind('equipe:vieira-todos-1112').first().catch(() => null);
+  return Object.assign(c ? JSON.parse(c.valor) : { pendente: true }, { equipe_todos: t ? JSON.parse(t.valor) : { pendente: true } });
+}
+
+/* ---------- equipe Vieira Junior "tudo em comum", uma vez só: todos os acessos veem os clientes e fazendas da equipe
+   e o relatório de todos sai com o logo da Vieira (o do Adm). Só marca o Adm desta equipe; as outras equipes continuam iguais. */
+const CHAVE_TODOS = 'equipe:vieira-todos-1112';
+export async function marcarVieiraTodos(env) {
+  const feito = await env.DB.prepare('SELECT valor FROM config WHERE chave = ?').bind(CHAVE_TODOS).first().catch(() => null);
+  if (feito) return JSON.parse(feito.valor);
+  const { garantirEquipe } = await import('./equipe.js');
+  await garantirEquipe(env);
+  const { nova } = await acharContas(env);
+  const fim = async (o) => { await env.DB.prepare('INSERT OR REPLACE INTO config (chave, valor) VALUES (?, ?)').bind(CHAVE_TODOS, JSON.stringify(o)).run(); return o; };
+  const adm = nova && nova.equipe_id ? await env.DB.prepare('SELECT id FROM usuarios WHERE id = ? AND papel = ?').bind(nova.equipe_id, 'adm').first() : null;
+  const pAdm = adm ? await env.DB.prepare('SELECT empresa, logo FROM perfis WHERE usuario_id = ?').bind(adm.id).first().catch(() => null) : null;
+  if (!adm || !/vieira/i.test(String((pAdm && pAdm.empresa) || ''))) return fim({ feito: false, motivo: 'equipe Vieira Junior não encontrada' });
+  await env.DB.prepare('UPDATE usuarios SET equipe_todos = 1 WHERE id = ?').bind(adm.id).run();
+  const n = (await env.DB.prepare('SELECT COUNT(*) AS n FROM usuarios WHERE equipe_id = ?').bind(adm.id).first()).n;
+  const f = (await env.DB.prepare('SELECT COUNT(*) AS n FROM fazendas WHERE usuario_id IN (SELECT id FROM usuarios WHERE id = ? OR equipe_id = ?)').bind(adm.id, adm.id).first()).n;
+  const p = (await env.DB.prepare('SELECT COUNT(*) AS n FROM produtores WHERE usuario_id IN (SELECT id FROM usuarios WHERE id = ? OR equipe_id = ?)').bind(adm.id, adm.id).first()).n;
+  return fim({ feito: true, em: new Date().toISOString(), usuarios_na_equipe: n, fazendas_da_equipe: f, clientes_da_equipe: p, adm_tem_logo: !!(pAdm && pAdm.logo) });
 }

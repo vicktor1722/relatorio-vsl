@@ -12,7 +12,7 @@ import { aplicarParcelasCP, statusParcelasCP } from './parcelascp.js';
 import { aplicarAreaPindaituba, statusAreaPindaituba } from './areapindaituba.js';
 import { testePushAdm, statusTestePush } from './testepush.js';
 import { apagarObservacaoAntiga, calibrarPontes1311 } from './limpeza.js';
-import { apagarComentario, apagarLeitor, comentar, compartilhou, contaTitular, contarNaoLidas, donosDe, criarComum, criarLeitor, editarComum, excluirComum, curtir, definirAdm, leitorDe, lerCorrecao, listarEquipe, listarLeitores, marcarLidas, notificacoes, salvarCorrecao, timeline, trocarSenhaLeitor } from './equipe.js';
+import { apagarComentario, apagarLeitor, comentar, compartilhou, contaTitular, contarNaoLidas, donosDe, criarComum, criarLeitor, editarComum, excluirComum, curtir, definirAdm, leitorDe, lerCorrecao, listarEquipe, listarLeitores, marcarLidas, notificacoes, salvarCorrecao, timeline, trocarSenhaLeitor, perfilDaEquipe } from './equipe.js';
 import { alertaAltaSoja, statusAlta } from './altasoja.js';
 import { mudaQuadros, mudouDados, quadroPronto } from './quadros.js';
 import { preencherResumos } from './resumokml.js';
@@ -223,6 +223,8 @@ const QUADROS = { '/api/painel/fazendas': 1800, '/api/painel/fazenda': 1800, '/a
 async function perfilDoRelatorio(env, uid) {
   if (!uid) return {};
   const ler = (id) => env.DB.prepare('SELECT empresa,cidade,logo FROM perfis WHERE usuario_id = ?').bind(id).first();
+  const pe = await perfilDaEquipe(env, uid);   // equipe "tudo em comum": sempre o logo e a empresa do Adm
+  if (pe) return { empresa: pe.empresa || '', cidade: pe.cidade || '', logo: pe.logo };
   const p = Object.assign({}, (await ler(uid)) || {});
   if (p.logo && String(p.empresa || '').trim()) return p;
   const titular = await contaTitular(env, uid).catch(() => uid);
@@ -278,7 +280,7 @@ export default {
       ctx.waitUntil(trocarVitrineCP(env).then(() => aplicarParcelasCP(env)).catch((e) => console.log('parcelas CP:', e.message)));   // divisões (parcelas) dos blocos do CENTRO DE PESQUISA, uma vez só
       ctx.waitUntil(aplicarAreaPindaituba(env).catch((e) => console.log('área Pindaituba:', e.message)));   // área medida do TH122A e TH122B (Recanto do Pindaituba), uma vez só
       ctx.waitUntil(testePushAdm(env).catch((e) => console.log('teste de push:', e.message)));   // notificação de teste para a conta do administrador, uma vez só
-      ctx.waitUntil(import('./contavinicius.js').then((m) => m.migrarVinicius(env)).catch((e) => console.log('conta Vinicius:', e.message)));   // relatórios, fazendas e clientes da conta antiga do Vinicius para a conta dele na equipe Vieira Junior, uma vez só
+      ctx.waitUntil(import('./contavinicius.js').then((m) => m.migrarVinicius(env).then(() => m.marcarVieiraTodos(env))).catch((e) => console.log('conta Vinicius:', e.message)));   // relatórios, fazendas e clientes da conta antiga do Vinicius para a conta dele na equipe Vieira Junior, uma vez só
       ctx.waitUntil(apagarObservacaoAntiga(env).catch((e) => console.log('limpeza da observação:', e.message)));
       ctx.waitUntil(calibrarPontes1311(env).catch((e) => console.log('calibração Pontes e Lacerda:', e.message))); }
 
@@ -788,7 +790,9 @@ export default {
 
       if (rota === '/api/perfil' && req.method === 'GET') {
         const r = await env.DB.prepare('SELECT empresa,cidade,logo FROM perfis WHERE usuario_id = ?').bind(me.id).first();
-        return json({ ok: true, perfil: Object.assign({ empresa: '', cidade: '', logo: '' }, r || {}, await lerContato(env, me.id)) });
+        const pe = await perfilDaEquipe(env, me.id);   // equipe "tudo em comum": o logo e a empresa do Adm
+        const eqP = pe ? { empresa: pe.empresa || '', cidade: pe.cidade || '', logo: pe.logo, logo_equipe: String(pe.atualizado_em || '1') } : {};
+        return json({ ok: true, perfil: Object.assign({ empresa: '', cidade: '', logo: '' }, r || {}, eqP, await lerContato(env, me.id)) });
       }
 
       if (rota === '/api/perfil' && req.method === 'POST') {
@@ -869,6 +873,8 @@ export default {
           safra_atual: safraAtual(),
           responsaveis: resp.results || [],
           max_responsaveis: limiteResp,
+          // equipe "tudo em comum": quando o logo do Adm mudou (o app baixa o perfil de novo se for diferente)
+          logo_equipe: await perfilDaEquipe(env, me.id).then((pe) => (pe ? String(pe.atualizado_em || '1') : '')).catch(() => ''),
           // trocas de nome de talhão já feitas no servidor: o app ajusta as cópias guardadas no aparelho
           renomeios: (await listaRenomeios(env)).filter((x) => (faz.results || []).some((f) => f.id === x.fazenda_id))
         });
