@@ -362,9 +362,8 @@ export default {
       // preenche os resumos dos mapas que faltam (lotes pequenos; o cron também faz)
       if (rota === '/api/status/resumos') return json(await preencherResumos(env, 600000));
       if (rota === '/api/status/alta') { if (env.ADMIN_KEY && url.searchParams.get('key') === env.ADMIN_KEY && url.searchParams.get('forcar')) return json(await alertaAltaSoja(env, true, url.searchParams.get('modo') || '')); return json(await statusAlta(env)); }
-      // consulta temporária (só leitura, protegida por chave): contas do Vinicius, para planejar a mudança dos relatórios
+      // situação da mudança da conta do Vinicius para a equipe Vieira Junior (só contagens)
       if (rota === '/api/status/migra-v') { const { statusMigraVinicius } = await import('./contavinicius.js'); return json(await statusMigraVinicius(env)); }
-      if (rota === '/api/status/conta-v') { const { consultaVinicius } = await import('./contavinicius.js'); const r = await consultaVinicius(env, url.searchParams.get('k')); return r ? json(r) : json({ erro: 'não encontrado' }, 404); }
       if (rota === '/api/status/calib') { const { results: cs } = await env.DB.prepare("SELECT chave, valor FROM config WHERE chave IN ('calib:pontes-1311','calib:comodoro-1311')").all().catch(() => ({ results: [] })); const o = {}; (cs || []).forEach((c) => { o[c.chave] = JSON.parse(c.valor); }); return json(Object.keys(o).length ? o : { pendente: true }); }
       if (rota === '/api/status/limpeza') { const c = await env.DB.prepare("SELECT valor FROM config WHERE chave = 'limpeza:protocolos-1211'").first().catch(() => null); return json(c ? JSON.parse(c.valor) : { pendente: true }); }
       // consulta temporária (protegida por chave), só leitura: plantio da La Gloria (conferir a % plantada)
