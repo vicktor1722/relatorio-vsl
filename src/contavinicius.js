@@ -81,3 +81,55 @@ export async function consultaVinicius(env, k) {
   out.acessos_portal_velha = ac && ac.n;
   return out;
 }
+
+/* ---------- mudança, uma vez só: tudo da conta antiga do Vinicius vai para a conta dele na equipe da Vieira Junior ----------
+   Muda só o dono (usuario_id) das linhas: relatórios (com fotos, áudios e vídeos), fazendas, clientes (produtores),
+   plantio, visitas programadas, ciclos, responsáveis e contato. Não mexe no logo/empresa (a conta da equipe usa os do Adm),
+   no prazo, nos módulos, nos termos nem nos avisos do celular. Antes, guarda a lista do que mudou (cópia para desfazer). */
+const CHAVE_MIGRA = 'migra:vinicius-vieira-1112';
+const MOVER = ['produtores', 'fazendas', 'relatorios', 'plantio', 'lembretes_agro', 'ciclos', 'ciclo_regra', 'responsaveis', 'safras',
+  'produtos_agro', 'recomendacoes', 'estoque_agro', 'colheita', 'romaneios', 'tl_curtida', 'tl_comentario'];
+
+export async function migrarVinicius(env) {
+  const feito = await env.DB.prepare('SELECT valor FROM config WHERE chave = ?').bind(CHAVE_MIGRA).first().catch(() => null);
+  if (feito) return JSON.parse(feito.valor);
+  const { velha, nova } = await acharContas(env);
+  const fim = async (o) => { await env.DB.prepare('INSERT OR REPLACE INTO config (chave, valor) VALUES (?, ?)').bind(CHAVE_MIGRA, JSON.stringify(o)).run(); return o; };
+  if (!velha || !nova) return fim({ feito: false, motivo: 'conta não encontrada', velha: !!velha, nova: !!nova });
+  // segurança: a conta nova tem de ser usuário comum da equipe cujo Adm é a Vieira Junior
+  const adm = nova.equipe_id ? await env.DB.prepare('SELECT id FROM usuarios WHERE id = ? AND papel = ?').bind(nova.equipe_id, 'adm').first() : null;
+  const pAdm = adm ? await env.DB.prepare('SELECT empresa FROM perfis WHERE usuario_id = ?').bind(adm.id).first().catch(() => null) : null;
+  if (!adm || !/vieira/i.test(String((pAdm && pAdm.empresa) || ''))) return fim({ feito: false, motivo: 'conta nova fora da equipe Vieira Junior' });
+  if (velha.equipe_id || velha.papel === 'adm') return fim({ feito: false, motivo: 'conta antiga está em equipe' });
+
+  const tabsU = await tabelasCom(env, 'usuario_id');
+  const tabs = MOVER.filter((t) => tabsU.includes(t));
+  const copia = { velha_id: velha.id, nova_id: nova.id, em: new Date().toISOString(), linhas: {} };
+  const ups = [];
+  for (const t of tabs) {
+    const { results: cs } = await env.DB.prepare('PRAGMA table_info(' + t + ')').all();
+    const cols = (cs || []).map((c) => c.name);
+    const chave = cols.includes('id') ? ['id'] : t === 'plantio' ? ['fazenda_id', 'safra', 'talhao'] : t === 'ciclos' ? ['variedade'] : (cs || []).filter((c) => c.pk).map((c) => c.name);
+    const { results } = await env.DB.prepare('SELECT ' + (chave.length ? chave.join(',') : 'rowid') + ' FROM ' + t + ' WHERE usuario_id = ?').bind(velha.id).all();
+    if (!(results || []).length) continue;
+    copia.linhas[t] = results;
+    ups.push(env.DB.prepare('UPDATE ' + t + ' SET usuario_id = ? WHERE usuario_id = ?').bind(nova.id, velha.id));
+  }
+  // contato (telefone/e-mail do cabeçalho): só se a conta nova ainda não tem o dela
+  const ctN = await env.DB.prepare('SELECT 1 AS x FROM contatos WHERE usuario_id = ?').bind(nova.id).first().catch(() => null);
+  const ctV = await env.DB.prepare('SELECT 1 AS x FROM contatos WHERE usuario_id = ?').bind(velha.id).first().catch(() => null);
+  if (ctV && !ctN) { copia.linhas.contatos = [{ usuario_id: velha.id }]; ups.push(env.DB.prepare('UPDATE contatos SET usuario_id = ? WHERE usuario_id = ?').bind(nova.id, velha.id)); }
+  // a cópia é gravada antes; a mudança vai numa transação só (tudo ou nada)
+  await env.DB.prepare('INSERT OR REPLACE INTO config (chave, valor) VALUES (?, ?)').bind(CHAVE_MIGRA + ':copia', JSON.stringify(copia)).run();
+  if (ups.length) await env.DB.batch(ups);
+  const contagem = {};
+  for (const t of Object.keys(copia.linhas)) contagem[t] = copia.linhas[t].length;
+  const resta = {};
+  for (const t of tabs) { const r = await env.DB.prepare('SELECT COUNT(*) AS n FROM ' + t + ' WHERE usuario_id = ?').bind(velha.id).first(); if (r.n) resta[t] = r.n; }
+  return fim({ feito: true, em: copia.em, movido: contagem, ficou_na_antiga: resta });
+}
+
+export async function statusMigraVinicius(env) {
+  const c = await env.DB.prepare('SELECT valor FROM config WHERE chave = ?').bind(CHAVE_MIGRA).first().catch(() => null);
+  return c ? JSON.parse(c.valor) : { pendente: true };
+}

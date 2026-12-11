@@ -278,6 +278,7 @@ export default {
       ctx.waitUntil(trocarVitrineCP(env).then(() => aplicarParcelasCP(env)).catch((e) => console.log('parcelas CP:', e.message)));   // divisões (parcelas) dos blocos do CENTRO DE PESQUISA, uma vez só
       ctx.waitUntil(aplicarAreaPindaituba(env).catch((e) => console.log('área Pindaituba:', e.message)));   // área medida do TH122A e TH122B (Recanto do Pindaituba), uma vez só
       ctx.waitUntil(testePushAdm(env).catch((e) => console.log('teste de push:', e.message)));   // notificação de teste para a conta do administrador, uma vez só
+      ctx.waitUntil(import('./contavinicius.js').then((m) => m.migrarVinicius(env)).catch((e) => console.log('conta Vinicius:', e.message)));   // relatórios, fazendas e clientes da conta antiga do Vinicius para a conta dele na equipe Vieira Junior, uma vez só
       ctx.waitUntil(apagarObservacaoAntiga(env).catch((e) => console.log('limpeza da observação:', e.message)));
       ctx.waitUntil(calibrarPontes1311(env).catch((e) => console.log('calibração Pontes e Lacerda:', e.message))); }
 
@@ -360,6 +361,7 @@ export default {
       if (rota === '/api/status/resumos') return json(await preencherResumos(env, 600000));
       if (rota === '/api/status/alta') { if (env.ADMIN_KEY && url.searchParams.get('key') === env.ADMIN_KEY && url.searchParams.get('forcar')) return json(await alertaAltaSoja(env, true, url.searchParams.get('modo') || '')); return json(await statusAlta(env)); }
       // consulta temporária (só leitura, protegida por chave): contas do Vinicius, para planejar a mudança dos relatórios
+      if (rota === '/api/status/migra-v') { const { statusMigraVinicius } = await import('./contavinicius.js'); return json(await statusMigraVinicius(env)); }
       if (rota === '/api/status/conta-v') { const { consultaVinicius } = await import('./contavinicius.js'); const r = await consultaVinicius(env, url.searchParams.get('k')); return r ? json(r) : json({ erro: 'não encontrado' }, 404); }
       if (rota === '/api/status/calib') { const { results: cs } = await env.DB.prepare("SELECT chave, valor FROM config WHERE chave IN ('calib:pontes-1311','calib:comodoro-1311')").all().catch(() => ({ results: [] })); const o = {}; (cs || []).forEach((c) => { o[c.chave] = JSON.parse(c.valor); }); return json(Object.keys(o).length ? o : { pendente: true }); }
       if (rota === '/api/status/limpeza') { const c = await env.DB.prepare("SELECT valor FROM config WHERE chave = 'limpeza:protocolos-1211'").first().catch(() => null); return json(c ? JSON.parse(c.valor) : { pendente: true }); }
