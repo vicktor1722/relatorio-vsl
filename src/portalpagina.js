@@ -86,9 +86,14 @@ th:first-child,td:first-child{text-align:left}tr:last-child td{border-bottom:0}
 .plvg-cab{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 8px;flex-wrap:wrap}.plvg-cab h3{margin:0;font-size:15.5px;color:var(--verde-escuro)}
 .plvg-cab span{display:flex;gap:6px}.plvg-cab button{border:1px solid #BFD6EE;background:#F3F8FD;color:#1F5FA8;border-radius:10px;padding:6px 10px;font-size:13px;font-weight:700;cursor:pointer}
 .plvg-sel{width:100%;margin:0 0 10px;padding:9px 10px;border:1px solid var(--linha);border-radius:10px;background:#fff;font:inherit;font-size:14px}
-.plvg-l{display:grid;grid-template-columns:74px 1fr auto;align-items:center;gap:8px;padding:4px 0;font-size:13px}.plvg-l .d small{color:var(--fraco);font-size:11.5px}
-.plvg-l .b{height:16px;background:#EEF4FB;border-radius:6px;overflow:hidden}.plvg-l .b i{display:block;height:100%;background:linear-gradient(90deg,#82BAE8,#1F5FA8);border-radius:6px;min-width:3px}
-.plvg-l b{color:#0E2F66;font-size:13px;white-space:nowrap}.plvg-l b small{font-weight:400;color:var(--fraco);font-size:11px}
+.plvg-g{overflow-x:auto;-webkit-overflow-scrolling:touch;margin:4px -4px 0;padding:0 4px}
+.plvg-cols{display:flex;align-items:flex-end;gap:4px}
+.plvg-c{flex:1 1 0;min-width:34px;display:flex;flex-direction:column;align-items:center;justify-content:flex-end}
+.plvg-c .bar{width:100%;height:162px;display:flex;flex-direction:column;align-items:center;justify-content:flex-end}
+.plvg-c .bar b{color:#0E2F66;font-size:12px;margin-bottom:3px;white-space:nowrap}
+.plvg-c .bar i{display:block;width:70%;max-width:38px;background:linear-gradient(180deg,#3480CC,#1F5FA8);border-radius:6px 6px 0 0}
+.plvg-c .d{height:52px;padding-top:4px;text-align:center;font-size:11.5px;line-height:1.15;color:#3A4A41;border-top:1px solid #C9D6CF;width:100%}.plvg-c .d small{display:block;color:var(--fraco);font-size:10.5px}
+.plvg-c .d .fx{font-size:9.5px;white-space:nowrap}
 .plv-l{display:flex;align-items:center;gap:10px;padding:9px 0;border-top:1px solid #EDF1EE}.plv-l:first-of-type{border-top:0}
 .plv-l .mm{min-width:64px;text-align:center;background:#EAF3FC;color:#1F5FA8;border-radius:10px;padding:6px 4px;font-weight:800;font-size:15px}
 .plv-l .t{flex:1;min-width:0;font-size:14px}.plv-l .t small{display:block;color:var(--fraco);font-size:12px;margin-top:1px}
@@ -1499,15 +1504,17 @@ body.sem-rolar{overflow:hidden}
       '<div class="tg">' + [['dia', 'Por dia'], ['mes', 'Por mês']].map(function (x) { return '<button data-plvg="' + x[0] + '" class="' + (PLV.agr === x[0] ? 'on' : '') + '">' + x[1] + '</button>'; }).join('') + '</div>' +
       '<select class="plvg-sel" id="plvTal"><option value="">Média da fazenda</option>' + nomes.map(function (t) { return '<option value="' + esc(t) + '"' + (PLV.tal === t ? ' selected' : '') + '>' + esc(t) + '</option>'; }).join('') + '</select>';
     if (!se.length) return h + '<div class="sem" style="padding:4px 0 2px">' + (PLV.carregando ? 'Carregando…' : 'Nenhuma chuva ' + (PLV.tal ? 'lançada em ' + esc(PLV.tal) + ' ' : '') + (PLV.per === 'safra' ? 'nesta safra' : 'no período') + '.') + '</div></div>';
-    h += se.map(function (x) {
-      var faixa = !PLV.tal && x.n > 1 && x.max - x.min > 0.05 ? ' <small>(' + mmTxt(x.min) + ' a ' + mmTxt(x.max) + ')</small>' : '';
-      return '<div class="plvg-l"><span class="d">' + plvRot(x.k) + (plvDia(x.k) ? ' <small>' + plvDia(x.k).slice(0, 3) + '</small>' : '') + '</span>' +
-        '<span class="b"><i style="width:' + (max ? Math.max(1, 100 * x.v / max) : 1).toFixed(1) + '%"></i></span><b>' + mmTxt(x.v) + ' mm' + faixa + '</b></div>';
-    }).join('');
+    // colunas (barras em pé); com muitas datas, a área rola para o lado (começa no fim: as mais recentes)
+    h += '<div class="plvg-g" id="plvG"><div class="plvg-cols" style="min-width:' + (se.length * 40) + 'px">' + se.map(function (x) {
+      var faixa = !PLV.tal && x.n > 1 && x.max - x.min > 0.05 ? mmTxt(x.min) + ' a ' + mmTxt(x.max) + ' mm' : '';
+      return '<div class="plvg-c" title="' + plvRot(x.k) + ' · ' + mmTxt(x.v) + ' mm' + (faixa ? ' (' + faixa + ')' : '') + '">' +
+        '<span class="bar"><b>' + mmTxt(x.v) + '</b><i style="height:' + Math.round(max ? Math.max(3, 140 * x.v / max) : 3) + 'px"></i></span>' +
+        '<span class="d">' + plvRot(x.k) + (plvDia(x.k) ? '<small>' + plvDia(x.k).slice(0, 3) + '</small>' : '') + (faixa ? '<small class="fx">' + faixa.replace(' mm', '') + '</small>' : '') + '</span></div>';
+    }).join('') + '</div></div>' + (se.length > 8 ? '<div class="sem" style="font-size:11.5px;text-align:right;margin-top:2px">arraste para o lado para ver mais ›</div>' : '');
     var maior = se.reduce(function (a, b) { return b.v > a.v ? b : a; }, se[0]);
     h += '<div class="sem" style="font-size:12.5px;margin-top:8px">' + (PLV.agr === 'mes' ? se.length + (se.length === 1 ? ' mês' : ' meses') : se.length + (se.length === 1 ? ' dia com chuva' : ' dias com chuva')) +
       ' · maior: <b>' + plvRot(maior.k) + ' · ' + mmTxt(maior.v) + ' mm</b>' + (PLV.tal ? ' · total no período: <b>' + mmTxt(se.reduce(function (s, x) { return s + x.v; }, 0)) + ' mm</b>' : '') + '</div>' +
-      '<div class="sem" style="font-size:12px;margin-top:4px">' + esc(titulo.charAt(0).toUpperCase() + titulo.slice(1)) + (PLV.tal ? '' : ' · média ponderada pela área dos talhões com chuva lançada' + (PLV.agr === 'mes' ? ' no mês' : ' no dia') + '; entre parênteses, o menor e o maior talhão') + '.</div></div>';
+      '<div class="sem" style="font-size:12px;margin-top:4px">' + esc(titulo.charAt(0).toUpperCase() + titulo.slice(1)) + (PLV.tal ? '' : ' · média ponderada pela área dos talhões com chuva lançada' + (PLV.agr === 'mes' ? ' no mês' : ' no dia') + '; embaixo da data, o menor e o maior talhão quando foram diferentes') + '.</div></div>';
     return h;
   }
   function plvExportar(tipo, titulo) {
@@ -1539,7 +1546,7 @@ body.sem-rolar{overflow:hidden}
         if (PLV.tal) { var tl = ['Total', '', mmTxt(se.reduce(function (s, x) { return s + x.v; }, 0))]; tl.negrito = true; linhas.push(tl); }
         var cols = PLV.tal ? [40, 140, 300] : [40, 140, 290, 370, 450, 535], dir = PLV.tal ? [0, 0, 1] : [0, 0, 1, 1, 1, 1];
         ChuvaGraf.entregar(ChuvaGraf.pdf({ titulo: tit, sub: sub, nota: PLV.tal ? '' : 'Média ponderada pela área dos talhões com chuva lançada' + (porMes ? ' no mês.' : ' no dia.'),
-          barras: se.map(function (x) { return { rot: dataCel(x.k) + (plvDia(x.k) ? ' ' + plvDia(x.k).slice(0, 3) : ''), v: Math.round(x.v * 10) / 10 }; }), cab: cab, linhas: linhas, colunas: cols, direita: dir }),
+          barras: se.map(function (x) { return { rot: plvRot(x.k), sub: plvDia(x.k).slice(0, 3), v: Math.round(x.v * 10) / 10 }; }), cab: cab, linhas: linhas, colunas: cols, direita: dir }),
           base + '.pdf', 'application/pdf', tit, toast);
       }
     } catch (e) { toast('Não deu para exportar: ' + e.message); }
@@ -1591,6 +1598,7 @@ body.sem-rolar{overflow:hidden}
     });
     document.querySelectorAll('[data-plvp]').forEach(function (b) { b.onclick = function () { PLV.per = b.dataset.plvp; pintar(); }; });
     document.querySelectorAll('[data-plvg]').forEach(function (b) { b.onclick = function () { PLV.agr = b.dataset.plvg; pintar(); }; });
+    var pg = $('#plvG'); if (pg) pg.scrollLeft = pg.scrollWidth;   // abre nas datas mais recentes
     var st = $('#plvTal'); if (st) st.onchange = function () { PLV.tal = st.value; pintar(); };
     document.querySelectorAll('[data-plvx]').forEach(function (b) { b.onclick = function () { plvExportar(b.dataset.plvx, titulo); }; });
     var lp = $('#plvLimpar'); if (lp) lp.onclick = function (ev) { ev.preventDefault(); PLV.sel = []; pintar(); };

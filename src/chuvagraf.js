@@ -127,21 +127,38 @@ var ChuvaGraf = (function () {
     txt(M, H - 55, o.sub || '', 10, false, '0.88 0.95 0.9');
     y = H - 96;
     if (o.nota) { txt(M, y, o.nota, 9, false, '0.37 0.43 0.4'); y -= 18; }
-    // gráfico de barras (horizontais: uma por data)
+    // gráfico de colunas (barras em pé: uma por data), com linhas de referência em mm
     var bar = o.barras || [], max = 0;
     bar.forEach(function (b) { max = Math.max(max, Number(b.v) || 0); });
     if (bar.length) {
-      txt(M, y, 'Gráfico', 12, true, '0.106 0.478 0.263'); y -= 8; linha(M, y, W - M, '0.106 0.478 0.263'); y -= 16;
-      var xr = M + 92, wr = W - M - xr - 56, alt = bar.length > 40 ? 9 : 13;
-      bar.forEach(function (b) {
-        if (y < M + 40) { nova(); }
-        var w = max ? Math.max(1.5, wr * (Number(b.v) || 0) / max) : 1.5;
-        txt(M, y, b.rot, 8.5, false, '0.25 0.3 0.27');
-        ret(xr, y - 2, w, alt - 3, '0.204 0.502 0.8');
-        txt(xr + w + 5, y, num(b.v, b.v % 1 ? 1 : 0) + ' mm', 8.5, true, '0.06 0.18 0.4');
-        y -= alt;
+      txt(M, y, 'Gráfico', 12, true, '0.106 0.478 0.263'); y -= 8; linha(M, y, W - M, '0.106 0.478 0.263'); y -= 24;
+      var GH = 190, x0 = M + 34, larguraG = W - M - x0, slot = larguraG / bar.length, bw = Math.min(28, slot * 0.68);
+      var deitado = bar.length > 10, base = y - GH;
+      // escala "redonda" (10, 20, 25, 50...) com 4 linhas
+      var passo = 0, nl = 4;
+      [1, 2, 2.5, 5, 10, 20, 25, 50, 100, 200, 250, 500].forEach(function (p) { [4, 5].forEach(function (k) { if (p * k >= max && (!passo || p * k < passo * nl)) { passo = p; nl = k; } }); });
+      if (!passo) { passo = Math.ceil(max / 4); nl = 4; }
+      var topo = passo * nl;
+      for (var g = 0; g <= nl; g++) {
+        var yy = base + GH * g / nl;
+        linha(x0, yy, W - M, g ? '0.9 0.9 0.9' : '0.6 0.6 0.6');
+        var et = String(Math.round(passo * g * 10) / 10).replace('.', ',');
+        txt(x0 - 6 - larg(et, 7.5), yy - 2.5, et, 7.5, false, '0.45 0.5 0.47');
+      }
+      txt(M, base + GH + 10, 'mm', 7.5, true, '0.45 0.5 0.47');
+      bar.forEach(function (b, i) {
+        var v = Number(b.v) || 0, h = topo ? Math.max(1.2, GH * v / topo) : 1.2, cx = x0 + slot * (i + 0.5);
+        ret(cx - bw / 2, base, bw, h, '0.204 0.502 0.8');
+        if (bar.length <= 40) { var vt = num(v, v % 1 ? 1 : 0); txt(cx - larg(vt, 7) / 2, base + h + 3, vt, 7, true, '0.06 0.18 0.4'); }
+        if (!deitado) {
+          txt(cx - larg(b.rot, 8) / 2, base - 11, b.rot, 8, false, '0.25 0.3 0.27');
+          if (b.sub) txt(cx - larg(b.sub, 7) / 2, base - 21, b.sub, 7, false, '0.5 0.55 0.52');
+        } else {
+          var r = b.rot + (b.sub ? ' ' + b.sub : '');
+          pg.push('BT /F1 7 Tf 0.25 0.3 0.27 rg 0 1 -1 0 ' + (cx + 2.5).toFixed(1) + ' ' + (base - 4 - larg(r, 7)).toFixed(1) + ' Tm (' + ch(r) + ') Tj ET');
+        }
       });
-      y -= 14;
+      y = base - (deitado ? 66 : 48);
     }
     // tabela
     var cab = o.cab || [], L = o.linhas || [];
