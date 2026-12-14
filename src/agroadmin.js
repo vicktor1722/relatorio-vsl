@@ -1843,18 +1843,15 @@ ${EXPORTA_CHUVA_JS}
     if (v === 'wiz') return pintarWiz();
     if (v === 'copiar') return pintarCopiar();
     if (v === 'prods') return pintarCatalogo();
-    // "Todas as fazendas" vale só na lista; calendário e estoque usam a primeira fazenda do produtor
-    if (R.faz === '*' && (v === 'cal' || v === 'estoque')) { R.faz = (fazDoProd(R.prod)[0] || {}).id || ''; R.eraTodas = true; }
-    else if (R.eraTodas && v !== 'cal' && v !== 'estoque') { R.faz = '*'; R.eraTodas = false; }
+    // "Todas as fazendas" vale na lista e no calendário; o estoque usa a primeira fazenda do produtor
+    if (R.faz === '*' && v === 'estoque') { R.faz = (fazDoProd(R.prod)[0] || {}).id || ''; R.eraTodas = true; }
+    else if (R.eraTodas && v !== 'estoque') { R.faz = '*'; R.eraTodas = false; }
     if (v === 'cal') return pintarCalendario();
     if (v === 'estoque') return pintarEstoque();
     var todas = R.faz === '*', ids = todas ? fazDoProd(R.prod).map(function (x) { return x.id; }) : [R.faz];
     var f = todas ? null : fazDe(R.faz);
     var nomeF = function (id) { var x = fazDe(id); return todas && x ? '<i class="ag-faz">' + esc(x.nome) + '</i> · ' : ''; };
-    var lista = ST.recs.filter(function (r) { return ids.indexOf(r.fazenda_id) >= 0; }).filter(function (r) {
-      var s = stRec(r);
-      return R.filtro === 'todas' || (R.filtro === 'pend' && s === 'Pendente') || (R.filtro === 'and' && s === 'Em andamento') || (R.filtro === 'apl' && s === 'Aplicada');
-    }).sort(function (a, b) { return (b.data_prevista || '') < (a.data_prevista || '') ? -1 : 1; });
+    var lista = ST.recs.filter(function (r) { return ids.indexOf(r.fazenda_id) >= 0; }).filter(filtroOk).sort(function (a, b) { return (b.data_prevista || '') < (a.data_prevista || '') ? -1 : 1; });
     var pr = [].concat.apply([], ids.map(function (fid) { return programadasDe(fid).map(function (e) { e.fid = fid; return e; }); })).map(function (e) {
       var d = dd(e.p), tt = Number(d.rep) > 0 || Number(d.num) > 1 ? ordTxt(e.p.operacao, Number(d.num) || 1) : e.p.operacao;
       return { d: e.d, h: '<div class="ag-alerta" style="border-left-color:#3B78C3"><div class="ag-ai">📅</div><div class="ag-ac"><b>' + esc(tt) + '</b> <span class="badge" style="background:#E3EEFA;color:#1F4E86">✓ Programada</span>' +
@@ -1877,8 +1874,7 @@ ${EXPORTA_CHUVA_JS}
         '<span>' + esc(prodsDe(r).map(function (p) { return p[0]; }).join(' + ') || 'sem produtos') + '</span>' +
         '<div class="ag-barra"><i style="width:' + pc + '%"></i></div></div>' + selo(stRec(r)) + '</div>';
     }).join('');
-    var filtros = [['todas', 'Todas'], ['pend', 'Pendentes'], ['and', 'Em andamento'], ['apl', 'Aplicadas']].map(function (x) {
-      return '<button class="ag-chip' + (R.filtro === x[0] ? ' on' : '') + '" data-a="filtro" data-v="' + x[0] + '">' + x[1] + '</button>'; }).join('');
+    var filtros = chipsFiltro();
     pintar(tR, 'Recomendações', todas ? 'Todas as fazendas (' + ids.length + ')' : f ? f.nome : '—', '<button class="btn-mini" data-a="catalogo">🧪 Produtos</button>',
       abasRec('lista') + campoProd(R) + '<div class="campo"><label>Fazenda</label><select data-c="faz"><option value="*"' + (todas ? ' selected' : '') + '>Todas as fazendas</option>' + opcoesFaz(R.faz, R.prod) + '</select></div>' +
       '<button class="btn" data-a="nova">+ Nova recomendação</button>' +
@@ -2089,10 +2085,19 @@ ${EXPORTA_CHUVA_JS}
     };
   }
 
+  // filtro de situação (Todas / Pendentes / Em andamento / Aplicadas), o mesmo na lista e no calendário
+  function filtroOk(r) {
+    var s = stRec(r), q = R.filtro || 'todas';
+    return q === 'todas' || (q === 'pend' && s === 'Pendente') || (q === 'and' && s === 'Em andamento') || (q === 'apl' && s === 'Aplicada');
+  }
+  function chipsFiltro() {
+    return [['todas', 'Todas'], ['pend', 'Pendentes'], ['and', 'Em andamento'], ['apl', 'Aplicadas']].map(function (x) {
+      return '<button class="ag-chip' + ((R.filtro || 'todas') === x[0] ? ' on' : '') + '" data-a="filtro" data-v="' + x[0] + '">' + x[1] + '</button>'; }).join('');
+  }
   function eventosDe(fid) {
-    var ev = [];
+    var ev = [], ids = fid === '*' ? fazDoProd(R.prod).map(function (x) { return x.id; }) : [fid];
     ST.recs.forEach(function (r) {
-      if (r.fazenda_id !== fid) return;
+      if (ids.indexOf(r.fazenda_id) < 0 || !filtroOk(r)) return;
       var d = dd(r), pend = talDe(r).filter(function (t) { return !feitoDe(r)[t]; });
       var dt = datasTal(r), gp = {};
       pend.forEach(function (t) { if (dt[t]) (gp[dt[t]] = gp[dt[t]] || []).push(t); });
@@ -2111,7 +2116,7 @@ ${EXPORTA_CHUVA_JS}
   var ICO_PULV = '<svg class="ag-ico pulv" viewBox="0 0 64 30" aria-hidden="true"><g fill="#38B6E8"><path d="M3.5 16 l-1.6 4.2 h3.2z M9.5 16 l-1.6 4.2 h3.2z M15.5 16 l-1.6 4.2 h3.2z M21 16 l-1.6 4.2 h3.2z M43 16 l-1.6 4.2 h3.2z M48.5 16 l-1.6 4.2 h3.2z M54.5 16 l-1.6 4.2 h3.2z M60.5 16 l-1.6 4.2 h3.2z"/></g><g stroke="currentColor" stroke-linecap="round" fill="none"><path d="M1.5 11.2 H24 M40 11.2 H62.5" stroke-width="1.6"/><path d="M2 15 H24 M40 15 H62" stroke-width="1.8"/><path d="M2 15 L5 11.2 L8 15 L11 11.2 L14 15 L17 11.2 L20 15 L23 11.2 M41 11.2 L44 15 L47 11.2 L50 15 L53 11.2 L56 15 L59 11.2 L62 15" stroke-width="1"/></g><g fill="#1F2A22"><rect x="2.8" y="15" width="1.4" height="1.4"/><rect x="8.8" y="15" width="1.4" height="1.4"/><rect x="14.8" y="15" width="1.4" height="1.4"/><rect x="20.3" y="15" width="1.4" height="1.4"/><rect x="42.3" y="15" width="1.4" height="1.4"/><rect x="47.8" y="15" width="1.4" height="1.4"/><rect x="53.8" y="15" width="1.4" height="1.4"/><rect x="59.8" y="15" width="1.4" height="1.4"/></g><rect x="23.2" y="15.5" width="4.4" height="13" rx="1.6" fill="#222"/><rect x="36.4" y="15.5" width="4.4" height="13" rx="1.6" fill="#222"/><rect x="25" y="14" width="14" height="4.2" rx="1" fill="currentColor"/><path d="M24.5 6.2 Q24.5 3.4 27.3 3.4 H36.7 Q39.5 3.4 39.5 6.2 V15 H24.5 Z" fill="currentColor"/><rect x="26.6" y="6" width="10.8" height="5.6" rx="1" fill="#24312A"/><path d="M27.6 7 h3 l-1.8 3.6 h-1.2z" fill="#fff" opacity=".35"/><rect x="30.8" y="1.6" width="2.4" height="1.8" rx=".6" fill="#F5B400"/><rect x="22.4" y="7.2" width="1.6" height="2.6" rx=".5" fill="#1F2A22"/><rect x="40" y="7.2" width="1.6" height="2.6" rx=".5" fill="#1F2A22"/></svg>';
   var PESO_C = { venc: 5, hoje: 5, perto: 4, prev: 3, ok: 2, apl: 1 };
   function pintarCalendario() {
-    var f = fazDe(R.faz), ev = eventosDe(R.faz), h = abasRec('cal');
+    var todas = R.faz === '*', f = todas ? null : fazDe(R.faz), ev = eventosDe(R.faz), h = abasRec('cal');
     if (!R.cy) { var t0 = new Date(); R.cy = t0.getFullYear(); R.cm = t0.getMonth(); R.sel = hoje(); }
     var ini = new Date(Date.UTC(R.cy, R.cm, 1)).getUTCDay(), nd = new Date(Date.UTC(R.cy, R.cm + 1, 0)).getUTCDate(), g = '';
     ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'].forEach(function (x) { g += '<div class="ag-dow">' + x + '</div>'; });
@@ -2121,17 +2126,18 @@ ${EXPORTA_CHUVA_JS}
       g += '<button class="ag-dia' + (iso === hoje() ? ' hoje' : '') + (iso === R.sel ? ' sel' : '') + '" data-a="calsel" data-v="' + iso + '"><span>' + d + '</span><i>' +
         (es.length ? '<span class="c-' + es.map(corEv).sort(function (a, b) { return (PESO_C[b] || 0) - (PESO_C[a] || 0); })[0] + '">' + ICO_PULV + '</span>' : '') + '</i></button>';
     }
-    h += campoProd(R) + '<div class="campo"><label>Fazenda</label><select data-c="faz">' + opcoesFaz(R.faz, R.prod) + '</select></div>' +
+    h += campoProd(R) + '<div class="campo"><label>Fazenda</label><select data-c="faz"><option value="*"' + (todas ? ' selected' : '') + '>Todas as fazendas</option>' + opcoesFaz(R.faz, R.prod) + '</select></div>' +
+      '<div class="ag-chips">' + chipsFiltro() + '</div>' +
       '<div class="ag-calhead"><button data-a="calmes" data-v="-1">‹</button><b>' + MESES[R.cm].charAt(0).toUpperCase() + MESES[R.cm].slice(1) + ' de ' + R.cy + '</b><button data-a="calmes" data-v="1">›</button></div>' +
       '<div class="ag-grade">' + g + '</div>' +
       '<div class="ag-leg">' + [['prev', 'prevista'], ['apl', 'aplicada'], ['perto', 'próxima (perto)'], ['venc', 'vencida'], ['ok', 'próxima']].map(function (x) { return '<span class="c-' + x[0] + '">' + ICO_PULV + x[1] + '</span>'; }).join('') + '</div>';
     var ds = ev.filter(function (e) { return e.d === R.sel; });
     h += '<h2>' + dataBR(R.sel) + (R.sel === hoje() ? ' (hoje)' : '') + '</h2>' + (ds.length ? ds.map(function (e) {
       return '<div class="ag-alerta c-' + corEv(e) + '" data-a="abrirrec" data-v="' + esc(e.r.id) + '"><div class="ag-ai c-' + corEv(e) + '">' + ICO_PULV + '</div><div class="ag-ac"><b>' + esc(e.txt) + '</b>' + (e.sit ? ' <span class="badge">' + esc(e.sit.t) + '</span>' : '') +
-        '<span>' + esc(e.tal.join(', ')) + ' · ' + fmt(haDe(f, e.tal, dd(e.r).parte)) + ' ha</span></div>' +
+        '<span>' + (todas && fazDe(e.r.fazenda_id) ? '<i class="ag-faz">' + esc(fazDe(e.r.fazenda_id).nome) + '</i> · ' : '') + esc(e.tal.join(', ')) + ' · ' + fmt(haDe(fazDe(e.r.fazenda_id), e.tal, dd(e.r).parte)) + ' ha</span></div>' +
         (e.k.indexOf('prox-') === 0 ? '<button class="ag-peq" data-a="prog" data-v="' + esc(e.r.id) + '|' + e.d + '">Programar</button>' : '') + '</div>';
     }).join('') : '<div class="ag-dica">Nada neste dia.</div>');
-    pintar(tR, 'Calendário', f ? f.nome : '—', '', h);
+    pintar(tR, 'Calendário', todas ? 'Todas as fazendas (' + fazDoProd(R.prod).length + ')' : f ? f.nome : '—', '', h);
   }
 
   /* ----- ordem de campo ----- */
