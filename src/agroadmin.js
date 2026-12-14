@@ -254,6 +254,7 @@ export const AGRO_CSS = `
 .ag-tela .btn.secundario[data-a="pextra"]{margin:6px 0 10px}
 .ag-sw{display:flex;gap:10px;align-items:flex-start;font-size:14px;margin:14px 0 4px;line-height:1.35}
 .ag-sw input{width:22px;height:22px;flex:none;accent-color:var(--verde)}
+.ag-faz{font-style:normal;font-weight:700;color:#1B7A43}
 .ag-alerta{display:flex;gap:10px;align-items:center;background:#fff;border-radius:12px;padding:10px 12px;margin-bottom:8px;border-left:4px solid #2E8B8B;box-shadow:0 1px 2px rgba(0,0,0,.06)}
 .ag-alerta.venc,.ag-alerta.hoje{border-left-color:#C0392B}
 .ag-alerta.perto{border-left-color:#E0A100}
@@ -315,7 +316,10 @@ export const AGRO_CSS = `
 .ag-dia{aspect-ratio:1/1.05;background:#fff;border-radius:9px;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;padding-top:5px;font-size:14px;gap:3px}
 .ag-dia.hoje{box-shadow:inset 0 0 0 1.5px var(--verde)}
 .ag-dia.sel{background:#E4F2E8;color:#14532D;font-weight:800;box-shadow:inset 0 0 0 2.5px var(--verde)}
-.ag-dia i{display:flex;gap:2px;height:6px}
+.ag-dia i{display:flex;flex-direction:column;align-items:center;gap:1px;min-height:16px;font-style:normal}
+.ag-ico{display:block;flex:none}.ag-ico.pulv{width:42px;height:20px;max-width:100%}.ag-leg .ag-ico.pulv{width:28px;height:13px}.ag-ai .ag-ico.pulv{width:40px;height:19px}
+.ag-leg span{display:inline-flex;align-items:center;gap:4px}
+.ag-dia span.c-prev,.ag-leg span.c-prev,.ag-ai.c-prev{color:#3B78C3}.ag-dia span.c-apl,.ag-leg span.c-apl,.ag-ai.c-apl{color:#2F9E5B}.ag-dia span.c-perto,.ag-leg span.c-perto,.ag-ai.c-perto{color:#E0A100}.ag-dia span.c-venc,.ag-leg span.c-venc,.ag-ai.c-venc{color:#C0392B}.ag-dia span.c-hoje,.ag-leg span.c-hoje,.ag-ai.c-hoje{color:#C0392B}.ag-dia span.c-ok,.ag-leg span.c-ok,.ag-ai.c-ok{color:#2E8B8B}
 .ag-grade u,.ag-leg u{display:inline-block;width:6px;height:6px;border-radius:50%;text-decoration:none}
 u.c-prev{background:#3B78C3}u.c-apl{background:#2F9E5B}u.c-perto{background:#E0A100}u.c-venc{background:#C0392B}u.c-ok{background:#2E8B8B}
 .ag-leg{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:11.5px;color:var(--texto-fraco);margin:8px 2px}
@@ -1093,8 +1097,8 @@ ${EXPORTA_CHUVA_JS}
   function campoProd(S) { return '<div class="campo"><label>Produtor</label><select data-c="prod">' + opcoesProd(S.prod) + '</select></div>'; }
   function trocaProd(S, v) {
     S.prod = v; var l = fazDoProd(v);
-    if (!l.some(function (f) { return f.id === S.faz; })) S.faz = l.length ? l[0].id : '';
-    ST.ult.prod = v; ST.ult.faz = S.faz; gravar();
+    if (S.faz !== '*' && !l.some(function (f) { return f.id === S.faz; })) S.faz = l.length ? l[0].id : '';   // "Todas as fazendas" continua
+    ST.ult.prod = v; if (S.faz !== '*') ST.ult.faz = S.faz; gravar();
   }
   function opcoesSafra(sel) {
     var l = safras(); if (sel && l.indexOf(sel) < 0) l.unshift(sel);
@@ -1839,38 +1843,44 @@ ${EXPORTA_CHUVA_JS}
     if (v === 'wiz') return pintarWiz();
     if (v === 'copiar') return pintarCopiar();
     if (v === 'prods') return pintarCatalogo();
+    // "Todas as fazendas" vale só na lista; calendário e estoque usam a primeira fazenda do produtor
+    if (R.faz === '*' && (v === 'cal' || v === 'estoque')) { R.faz = (fazDoProd(R.prod)[0] || {}).id || ''; R.eraTodas = true; }
+    else if (R.eraTodas && v !== 'cal' && v !== 'estoque') { R.faz = '*'; R.eraTodas = false; }
     if (v === 'cal') return pintarCalendario();
     if (v === 'estoque') return pintarEstoque();
-    var f = fazDe(R.faz);
-    var lista = ST.recs.filter(function (r) { return r.fazenda_id === R.faz; }).filter(function (r) {
+    var todas = R.faz === '*', ids = todas ? fazDoProd(R.prod).map(function (x) { return x.id; }) : [R.faz];
+    var f = todas ? null : fazDe(R.faz);
+    var nomeF = function (id) { var x = fazDe(id); return todas && x ? '<i class="ag-faz">' + esc(x.nome) + '</i> · ' : ''; };
+    var lista = ST.recs.filter(function (r) { return ids.indexOf(r.fazenda_id) >= 0; }).filter(function (r) {
       var s = stRec(r);
       return R.filtro === 'todas' || (R.filtro === 'pend' && s === 'Pendente') || (R.filtro === 'and' && s === 'Em andamento') || (R.filtro === 'apl' && s === 'Aplicada');
     }).sort(function (a, b) { return (b.data_prevista || '') < (a.data_prevista || '') ? -1 : 1; });
-    var pr = programadasDe(R.faz).map(function (e) {
+    var pr = [].concat.apply([], ids.map(function (fid) { return programadasDe(fid).map(function (e) { e.fid = fid; return e; }); })).map(function (e) {
       var d = dd(e.p), tt = Number(d.rep) > 0 || Number(d.num) > 1 ? ordTxt(e.p.operacao, Number(d.num) || 1) : e.p.operacao;
       return { d: e.d, h: '<div class="ag-alerta" style="border-left-color:#3B78C3"><div class="ag-ai">📅</div><div class="ag-ac"><b>' + esc(tt) + '</b> <span class="badge" style="background:#E3EEFA;color:#1F4E86">✓ Programada</span>' +
-        '<span>' + curta(e.d) + ' · ' + esc(e.tal.join(', ')) + ' · ' + fmt(haDe(f, e.tal, d.parte)) + ' ha</span></div>' +
+        '<span>' + nomeF(e.fid) + curta(e.d) + ' · ' + esc(e.tal.join(', ')) + ' · ' + fmt(haDe(fazDe(e.fid), e.tal, d.parte)) + ' ha</span></div>' +
         '<button class="ag-peq" data-a="abrirrec" data-v="' + esc(e.p.id) + '">Ver</button></div>' };
     });
-    var al = alertasDe(R.faz).map(function (e) {
+    var alL = [].concat.apply([], ids.map(function (fid) { return alertasDe(fid).map(function (e) { e.fid = fid; return e; }); }));
+    var al = alL.map(function (e) {
       var d = dd(e.r), ic = e.sit.k === 'ok' ? '🟢' : e.sit.k === 'perto' ? '🟡' : '🔴';
       return '<div class="ag-alerta ' + e.sit.k + '"><div class="ag-ai">' + ic + '</div><div class="ag-ac"><b>' + esc(ordTxt(e.r.operacao, (Number(d.num) || 1) + 1)) + '</b> <span class="badge">' + esc(e.sit.t) + '</span>' +
-        '<span>' + curta(e.d) + ' · ' + esc(e.tal.join(', ')) + ' · ' + fmt(haDe(f, e.tal, dd(e.r).parte)) + ' ha</span></div>' +
+        '<span>' + nomeF(e.fid) + curta(e.d) + ' · ' + esc(e.tal.join(', ')) + ' · ' + fmt(haDe(fazDe(e.fid), e.tal, dd(e.r).parte)) + ' ha</span></div>' +
         '<button class="ag-peq" data-a="prog" data-v="' + esc(e.r.id) + '|' + e.d + '">Programar</button></div>';
     });
-    al = al.map(function (h, i) { return { d: alertasDe(R.faz)[i].d, h: h }; }).concat(pr)
+    al = al.map(function (h, i) { return { d: alL[i].d, h: h }; }).concat(pr)
       .sort(function (a, b) { return a.d < b.d ? -1 : a.d > b.d ? 1 : 0; }).map(function (x) { return x.h; }).join('');
     var cards = lista.map(function (r) {
-      var d = dd(r), ha = haDe(f, talDe(r), d.parte), pf = haDe(f, talDe(r).filter(function (t) { return feitoDe(r)[t]; }), d.parte), pc = ha ? Math.round(pf / ha * 100) : 0;
+      var d = dd(r), fr = fazDe(r.fazenda_id), ha = haDe(fr, talDe(r), d.parte), pf = haDe(fr, talDe(r).filter(function (t) { return feitoDe(r)[t]; }), d.parte), pc = ha ? Math.round(pf / ha * 100) : 0;
       return '<div class="lista-item ag-rec" data-a="abrirrec" data-v="' + esc(r.id) + '"><div class="ic">📋</div><div class="txt"><b>' + esc(Number(d.rep) > 0 ? ordTxt(r.operacao, Number(d.num) || 1) : r.operacao) + '</b>' +
-        '<span>' + faixaDatas(r) + ' · ' + talDe(r).length + ' talhão(ões) · ' + fmt(ha) + ' ha</span>' +
+        '<span>' + nomeF(r.fazenda_id) + faixaDatas(r) + ' · ' + talDe(r).length + ' talhão(ões) · ' + fmt(ha) + ' ha</span>' +
         '<span>' + esc(prodsDe(r).map(function (p) { return p[0]; }).join(' + ') || 'sem produtos') + '</span>' +
         '<div class="ag-barra"><i style="width:' + pc + '%"></i></div></div>' + selo(stRec(r)) + '</div>';
     }).join('');
     var filtros = [['todas', 'Todas'], ['pend', 'Pendentes'], ['and', 'Em andamento'], ['apl', 'Aplicadas']].map(function (x) {
       return '<button class="ag-chip' + (R.filtro === x[0] ? ' on' : '') + '" data-a="filtro" data-v="' + x[0] + '">' + x[1] + '</button>'; }).join('');
-    pintar(tR, 'Recomendações', f ? f.nome : '—', '<button class="btn-mini" data-a="catalogo">🧪 Produtos</button>',
-      abasRec('lista') + campoProd(R) + '<div class="campo"><label>Fazenda</label><select data-c="faz">' + opcoesFaz(R.faz, R.prod) + '</select></div>' +
+    pintar(tR, 'Recomendações', todas ? 'Todas as fazendas (' + ids.length + ')' : f ? f.nome : '—', '<button class="btn-mini" data-a="catalogo">🧪 Produtos</button>',
+      abasRec('lista') + campoProd(R) + '<div class="campo"><label>Fazenda</label><select data-c="faz"><option value="*"' + (todas ? ' selected' : '') + '>Todas as fazendas</option>' + opcoesFaz(R.faz, R.prod) + '</select></div>' +
       '<button class="btn" data-a="nova">+ Nova recomendação</button>' +
       (al ? '<h2>Próximas aplicações</h2>' + al : '') +
       '<div class="ag-chips" style="margin-top:14px">' + filtros + '</div>' +
@@ -2097,6 +2107,9 @@ ${EXPORTA_CHUVA_JS}
     return ev;
   }
   function corEv(e) { return e.k === 'prev' ? 'prev' : e.k === 'apl' ? 'apl' : (e.sit.k === 'venc' || e.sit.k === 'hoje') ? 'venc' : e.sit.k === 'perto' ? 'perto' : 'ok'; }
+  // pulverizador (o mesmo ícone do app e do portal), na cor da situação
+  var ICO_PULV = '<svg class="ag-ico pulv" viewBox="0 0 64 30" aria-hidden="true"><g fill="#38B6E8"><path d="M3.5 16 l-1.6 4.2 h3.2z M9.5 16 l-1.6 4.2 h3.2z M15.5 16 l-1.6 4.2 h3.2z M21 16 l-1.6 4.2 h3.2z M43 16 l-1.6 4.2 h3.2z M48.5 16 l-1.6 4.2 h3.2z M54.5 16 l-1.6 4.2 h3.2z M60.5 16 l-1.6 4.2 h3.2z"/></g><g stroke="currentColor" stroke-linecap="round" fill="none"><path d="M1.5 11.2 H24 M40 11.2 H62.5" stroke-width="1.6"/><path d="M2 15 H24 M40 15 H62" stroke-width="1.8"/><path d="M2 15 L5 11.2 L8 15 L11 11.2 L14 15 L17 11.2 L20 15 L23 11.2 M41 11.2 L44 15 L47 11.2 L50 15 L53 11.2 L56 15 L59 11.2 L62 15" stroke-width="1"/></g><g fill="#1F2A22"><rect x="2.8" y="15" width="1.4" height="1.4"/><rect x="8.8" y="15" width="1.4" height="1.4"/><rect x="14.8" y="15" width="1.4" height="1.4"/><rect x="20.3" y="15" width="1.4" height="1.4"/><rect x="42.3" y="15" width="1.4" height="1.4"/><rect x="47.8" y="15" width="1.4" height="1.4"/><rect x="53.8" y="15" width="1.4" height="1.4"/><rect x="59.8" y="15" width="1.4" height="1.4"/></g><rect x="23.2" y="15.5" width="4.4" height="13" rx="1.6" fill="#222"/><rect x="36.4" y="15.5" width="4.4" height="13" rx="1.6" fill="#222"/><rect x="25" y="14" width="14" height="4.2" rx="1" fill="currentColor"/><path d="M24.5 6.2 Q24.5 3.4 27.3 3.4 H36.7 Q39.5 3.4 39.5 6.2 V15 H24.5 Z" fill="currentColor"/><rect x="26.6" y="6" width="10.8" height="5.6" rx="1" fill="#24312A"/><path d="M27.6 7 h3 l-1.8 3.6 h-1.2z" fill="#fff" opacity=".35"/><rect x="30.8" y="1.6" width="2.4" height="1.8" rx=".6" fill="#F5B400"/><rect x="22.4" y="7.2" width="1.6" height="2.6" rx=".5" fill="#1F2A22"/><rect x="40" y="7.2" width="1.6" height="2.6" rx=".5" fill="#1F2A22"/></svg>';
+  var PESO_C = { venc: 5, hoje: 5, perto: 4, prev: 3, ok: 2, apl: 1 };
   function pintarCalendario() {
     var f = fazDe(R.faz), ev = eventosDe(R.faz), h = abasRec('cal');
     if (!R.cy) { var t0 = new Date(); R.cy = t0.getFullYear(); R.cm = t0.getMonth(); R.sel = hoje(); }
@@ -2106,15 +2119,15 @@ ${EXPORTA_CHUVA_JS}
     for (var d = 1; d <= nd; d++) {
       var iso = R.cy + '-' + p2(R.cm + 1) + '-' + p2(d), es = ev.filter(function (e) { return e.d === iso; });
       g += '<button class="ag-dia' + (iso === hoje() ? ' hoje' : '') + (iso === R.sel ? ' sel' : '') + '" data-a="calsel" data-v="' + iso + '"><span>' + d + '</span><i>' +
-        es.slice(0, 4).map(function (e) { return '<u class="c-' + corEv(e) + '"></u>'; }).join('') + '</i></button>';
+        (es.length ? '<span class="c-' + es.map(corEv).sort(function (a, b) { return (PESO_C[b] || 0) - (PESO_C[a] || 0); })[0] + '">' + ICO_PULV + '</span>' : '') + '</i></button>';
     }
     h += campoProd(R) + '<div class="campo"><label>Fazenda</label><select data-c="faz">' + opcoesFaz(R.faz, R.prod) + '</select></div>' +
       '<div class="ag-calhead"><button data-a="calmes" data-v="-1">‹</button><b>' + MESES[R.cm].charAt(0).toUpperCase() + MESES[R.cm].slice(1) + ' de ' + R.cy + '</b><button data-a="calmes" data-v="1">›</button></div>' +
       '<div class="ag-grade">' + g + '</div>' +
-      '<div class="ag-leg"><span><u class="c-prev"></u>prevista</span><span><u class="c-apl"></u>aplicada</span><span><u class="c-perto"></u>próxima (perto)</span><span><u class="c-venc"></u>vencida</span><span><u class="c-ok"></u>próxima</span></div>';
+      '<div class="ag-leg">' + [['prev', 'prevista'], ['apl', 'aplicada'], ['perto', 'próxima (perto)'], ['venc', 'vencida'], ['ok', 'próxima']].map(function (x) { return '<span class="c-' + x[0] + '">' + ICO_PULV + x[1] + '</span>'; }).join('') + '</div>';
     var ds = ev.filter(function (e) { return e.d === R.sel; });
     h += '<h2>' + dataBR(R.sel) + (R.sel === hoje() ? ' (hoje)' : '') + '</h2>' + (ds.length ? ds.map(function (e) {
-      return '<div class="ag-alerta c-' + corEv(e) + '" data-a="abrirrec" data-v="' + esc(e.r.id) + '"><div class="ag-ac"><b>' + esc(e.txt) + '</b>' + (e.sit ? ' <span class="badge">' + esc(e.sit.t) + '</span>' : '') +
+      return '<div class="ag-alerta c-' + corEv(e) + '" data-a="abrirrec" data-v="' + esc(e.r.id) + '"><div class="ag-ai c-' + corEv(e) + '">' + ICO_PULV + '</div><div class="ag-ac"><b>' + esc(e.txt) + '</b>' + (e.sit ? ' <span class="badge">' + esc(e.sit.t) + '</span>' : '') +
         '<span>' + esc(e.tal.join(', ')) + ' · ' + fmt(haDe(f, e.tal, dd(e.r).parte)) + ' ha</span></div>' +
         (e.k.indexOf('prox-') === 0 ? '<button class="ag-peq" data-a="prog" data-v="' + esc(e.r.id) + '|' + e.d + '">Programar</button>' : '') + '</div>';
     }).join('') : '<div class="ag-dica">Nada neste dia.</div>');
@@ -2747,7 +2760,7 @@ ${EXPORTA_CHUVA_JS}
     if (a === 'calsel') { R.sel = v; pintarCalendario(); return; }
     if (a === 'calmes') { R.cm += Number(v); if (R.cm < 0) { R.cm = 11; R.cy--; } if (R.cm > 11) { R.cm = 0; R.cy++; } pintarCalendario(); return; }
     if (a === 'filtro') { R.filtro = v; pintarRecs(); return; }
-    if (a === 'nova') { R.W = novoW(R.faz); R.view = 'wiz'; pintarRecs(); topoRolagem(); return; }
+    if (a === 'nova') { R.W = novoW(R.faz === '*' ? (fazDoProd(R.prod)[0] || {}).id || '' : R.faz); R.view = 'wiz'; pintarRecs(); topoRolagem(); return; }
     if (a === 'abrirrec') { R.de = R.view; R.id = v; R.view = 'det'; pintarRecs(); topoRolagem(); return; }
     if (a === 'catalogo') { R.view = 'prods'; pintarRecs(); return; }
     if (a === 'padrao') { carregarPadrao().then(pintarRecs); return; }
@@ -2786,7 +2799,7 @@ ${EXPORTA_CHUVA_JS}
   function mudancaRecs(el) {
     if (R.view === 'wiz' && el.dataset.w) { entradaWiz(el); return; }
     if (el.dataset.c === 'prod') { trocaProd(R, el.value); pintarRecs(); return; }
-    if (el.dataset.c === 'faz') { R.faz = el.value; ST.ult.faz = R.faz; gravar(); pintarRecs(); return; }
+    if (el.dataset.c === 'faz') { R.faz = el.value; R.eraTodas = false; if (R.faz !== '*') { ST.ult.faz = R.faz; gravar(); } pintarRecs(); return; }
     if (el.dataset.c === 'copfaz') { R.copFaz = el.value; return; }
     if (el.dataset.a === 'mostrar') { var r = recDe(R.id); r.mostrar = el.checked; salvarRecLocal(r); toast(el.checked ? 'Vai aparecer no relatório do cliente' : 'Escondida do relatório do cliente'); }
   }
