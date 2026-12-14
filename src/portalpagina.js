@@ -83,6 +83,8 @@ th:first-child,td:first-child{text-align:left}tr:last-child td{border-bottom:0}
 .tg button.on{background:var(--verde);border-color:var(--verde);color:#fff}
 .plv-chips{display:flex;flex-wrap:wrap;gap:6px;margin:2px 0 10px}.plv-chips span{background:#EEF4FB;color:#1F4E79;border-radius:999px;padding:5px 10px;font-size:12.5px}
 .plv-esc{display:flex;align-items:center;gap:8px;font-size:11.5px;color:var(--fraco);margin-top:8px}.plv-esc i{flex:1;height:9px;border-radius:5px;background:linear-gradient(90deg,#D6EAF8,#82BAE8,#3480CC,#0E2F66)}
+.plv-datas{display:flex;gap:8px;margin:0 0 10px}.plv-datas label{flex:1;min-width:0;font-size:12.5px;color:var(--fraco);display:flex;flex-direction:column;gap:3px}
+.plv-datas input{width:100%;min-width:0;padding:8px;border:1px solid var(--linha);border-radius:10px;font:inherit;font-size:14px;background:#fff;color:var(--texto,#1B2B22);-webkit-appearance:none;appearance:none;min-height:40px}
 .plvg-cab{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 8px;flex-wrap:wrap}.plvg-cab h3{margin:0;font-size:15.5px;color:var(--verde-escuro)}
 .plvg-cab span{display:flex;gap:6px}.plvg-cab button{border:1px solid #BFD6EE;background:#F3F8FD;color:#1F5FA8;border-radius:10px;padding:6px 10px;font-size:13px;font-weight:700;cursor:pointer}
 .plvg-sel{width:100%;margin:0 0 10px;padding:9px 10px;border:1px solid var(--linha);border-radius:10px;background:#fff;font:inherit;font-size:14px}
@@ -1436,12 +1438,22 @@ body.sem-rolar{overflow:hidden}
       .then(function (r) { PLV.dados = r; PLV.chave = k; }, function (e) { PLV.erro = e.message; PLV.chave = k; PLV.dados = null; })
       .then(function () { PLV.carregando = false; if (D && aba === 'clima') pintar(); });
   }
-  function plvDesde() { return PLV.per === '30' ? somaDias(hoje(), -29) : PLV.per === '7' ? somaDias(hoje(), -6) : ''; }
+  function plvDesde() { return PLV.per === '30' ? somaDias(hoje(), -29) : PLV.per === '7' ? somaDias(hoje(), -6) : PLV.per === 'datas' ? PLV.de || '' : ''; }
+  function plvAte() { return PLV.per === 'datas' ? PLV.ate || '' : ''; }
+  function dataLonga(i) { var p = String(i || '').split('-'); return p.length === 3 ? p[2] + '/' + p[1] + '/' + p[0] : ''; }
+  // título do período: safra, últimos N dias ou as datas escolhidas
+  function plvTitulo() {
+    if (PLV.per === 'safra') return 'safra ' + (D.safra || '');
+    if (PLV.per !== 'datas') return 'últimos ' + PLV.per + ' dias';
+    if (PLV.de && PLV.ate) return PLV.de === PLV.ate ? 'dia ' + dataLonga(PLV.de) : 'de ' + dataLonga(PLV.de) + ' a ' + dataLonga(PLV.ate);
+    return PLV.de ? 'desde ' + dataLonga(PLV.de) : PLV.ate ? 'até ' + dataLonga(PLV.ate) : 'safra ' + (D.safra || '');
+  }
   // soma por talhão no período escolhido
   function plvSoma() {
-    var de = plvDesde(), tot = {}, lotes = {}, ult = null;
+    var de = plvDesde(), ate = plvAte(), tot = {}, lotes = {}, ult = null;
     ((PLV.dados && PLV.dados.chuvas) || []).forEach(function (c) {
       if (de && c.data < de) return;
+      if (ate && c.data > ate) return;
       tot[c.talhao] = (tot[c.talhao] || 0) + Number(c.mm);
       lotes[c.lote] = 1; if (!ult || c.data > ult.data) ult = c;
     });
@@ -1481,9 +1493,10 @@ body.sem-rolar{overflow:hidden}
      a média da fazenda (ponderada pela área dos talhões com chuva lançada) ou um talhão; exporta em Excel e PDF */
   var MES3 = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
   function plvSerie() {
-    var de = plvDesde(), areas = areasMapa(), g = {};
+    var de = plvDesde(), ate = plvAte(), areas = areasMapa(), g = {};
     ((PLV.dados && PLV.dados.chuvas) || []).forEach(function (c) {
       if (de && c.data < de) return;
+      if (ate && c.data > ate) return;
       if (PLV.tal && c.talhao !== PLV.tal) return;
       var k = PLV.agr === 'mes' ? c.data.slice(0, 7) : c.data, x = g[k] || (g[k] = { k: k, tal: {} });
       x.tal[c.talhao] = (x.tal[c.talhao] || 0) + Number(c.mm);
@@ -1557,12 +1570,13 @@ body.sem-rolar{overflow:hidden}
     var areas = areasMapa(), S = plvSoma(), max = 0, somaHa = 0, somaMmHa = 0, EST = plvEstimar(S.tot), nEst = Object.keys(EST).length;
     Object.keys(S.tot).forEach(function (t) { max = Math.max(max, S.tot[t]); if (areas[t]) { somaHa += areas[t]; somaMmHa += S.tot[t] * areas[t]; } });
     var media = somaHa ? somaMmHa / somaHa : 0, nSel = PLV.sel.length;
-    var titulo = PLV.per === 'safra' ? 'safra ' + (D.safra || '') : 'últimos ' + PLV.per + ' dias';
+    var titulo = plvTitulo();
     var h = abas() + '<button class="btn" id="plvLancar" style="margin-bottom:12px">🌧️ Lançar chuva' + (nSel ? ' em ' + nSel + (nSel === 1 ? ' talhão' : ' talhões') : '') + '</button>' +
       '<div class="ini-card"><h3 style="margin:0 0 8px;font-size:15.5px;color:var(--verde-escuro)">Chuva acumulada · ' + esc(titulo) + '</h3>' +
       '<div class="plv-chips">' + (S.n ? '<span>Média ' + (Object.keys(S.tot).length < Object.keys(areas).length ? 'dos talhões com chuva' : 'da fazenda') + ' <b>' + n(media) + ' mm</b></span><span><b>' + S.n + '</b> ' + (S.n === 1 ? 'chuva lançada' : 'chuvas lançadas') + '</span>' +
         (S.ult ? '<span>Última: <b>' + dataBR(S.ult.data) + ' · ' + n(S.ult.mm, S.ult.mm % 1 ? 1 : 0) + ' mm</b></span>' : '') : '<span>Nenhuma chuva lançada ' + (PLV.per === 'safra' ? 'nesta safra' : 'no período') + '</span>') + '</div>' +
-      '<div class="tg">' + [['safra', 'Safra'], ['30', '30 dias'], ['7', '7 dias']].map(function (x) { return '<button data-plvp="' + x[0] + '" class="' + (PLV.per === x[0] ? 'on' : '') + '">' + x[1] + '</button>'; }).join('') + '</div>' +
+      '<div class="tg" style="flex-wrap:wrap">' + [['safra', 'Safra'], ['30', '30 dias'], ['7', '7 dias'], ['datas', '📅 Datas']].map(function (x) { return '<button data-plvp="' + x[0] + '" class="' + (PLV.per === x[0] ? 'on' : '') + '">' + x[1] + '</button>'; }).join('') + '</div>' +
+      (PLV.per === 'datas' ? '<div class="plv-datas"><label>De<input type="date" id="plvDe" value="' + esc(PLV.de || '') + '" max="' + hoje() + '"></label><label>Até<input type="date" id="plvAte" value="' + esc(PLV.ate || '') + '" max="' + hoje() + '"></label></div>' : '') +
       '<div class="mapa-sat" id="mapaChuva"></div>' +
       (max ? '<div class="plv-esc"><span>0</span><i></i><span>' + n(max) + ' mm</span></div>' : '') +
       (nEst ? '<div class="sem" style="font-size:12.5px;margin-top:4px">〰️ <b>~</b> e contorno tracejado = estimada pelos talhões vizinhos (sem chuva lançada); não entra na média.</div>' : '') +
@@ -1596,7 +1610,17 @@ body.sem-rolar{overflow:hidden}
       if (mm1 && mm1.camada) mm1.camada.setStyle(function (f) { return estilo((f.properties || {}).nome || ''); });
       var b = $('#plvLancar'); if (b) b.textContent = '🌧️ Lançar chuva' + (PLV.sel.length ? ' em ' + PLV.sel.length + (PLV.sel.length === 1 ? ' talhão' : ' talhões') : '');
     });
-    document.querySelectorAll('[data-plvp]').forEach(function (b) { b.onclick = function () { PLV.per = b.dataset.plvp; pintar(); }; });
+    document.querySelectorAll('[data-plvp]').forEach(function (b) { b.onclick = function () {
+      PLV.per = b.dataset.plvp;
+      if (PLV.per === 'datas' && !PLV.de && !PLV.ate) { PLV.de = somaDias(hoje(), -29); PLV.ate = hoje(); }   // começa nos últimos 30 dias
+      pintar();
+    }; });
+    // datas escolhidas: com "De" depois do "Até", troca os dois
+    ['#plvDe', '#plvAte'].forEach(function (sel) { var el = $(sel); if (el) el.onchange = function () {
+      PLV.de = ($('#plvDe') || {}).value || ''; PLV.ate = ($('#plvAte') || {}).value || '';
+      if (PLV.de && PLV.ate && PLV.de > PLV.ate) { var t = PLV.de; PLV.de = PLV.ate; PLV.ate = t; }
+      pintar();
+    }; });
     document.querySelectorAll('[data-plvg]').forEach(function (b) { b.onclick = function () { PLV.agr = b.dataset.plvg; pintar(); }; });
     var pg = $('#plvG'); if (pg) pg.scrollLeft = pg.scrollWidth;   // abre nas datas mais recentes
     var st = $('#plvTal'); if (st) st.onchange = function () { PLV.tal = st.value; pintar(); };
