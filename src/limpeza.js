@@ -43,7 +43,9 @@ const COTACOES_1311 = [
   { chave: 'calib:pontes-1311', municipio: 'Pontes e Lacerda', disp: 128 },
   { chave: 'calib:comodoro-1311', municipio: 'Comodoro', disp: 129 },
   // 02/12/2026: Bolívia (San Ignacio) — Cargill pagando US$ 398,00 por tonelada na soja disponível
-  { chave: 'calib:bolivia-0212', nome: 'Bolívia', bolivia: { usd_t: 398, data: '2026-12-02' } }
+  { chave: 'calib:bolivia-0212', nome: 'Bolívia', bolivia: { usd_t: 398, data: '2026-12-02' } },
+  // 14/12/2026: Amaggi em Pontes e Lacerda pagando US$ 20,60 / R$ 121,00 na soja para 30/04/2027
+  { chave: 'calib:futuro-1412', nome: 'Futuro 30/04', futuro: { venc: '2027-04-30', usd_sc: 20.6, brl_sc: 121 } }
 ];
 export async function calibrarPontes1311(env) {
   const out = {};
@@ -53,7 +55,10 @@ export async function calibrarPontes1311(env) {
     if (feito) { out[nome] = JSON.parse(feito.valor); continue; }
     let r;
     try {
-    if (c.bolivia) {
+    if (c.futuro) {
+      const cal = await salvarCalibracao(env, { futuro: c.futuro });
+      r = { em: new Date().toISOString(), futuro: cal.futuro || null };
+    } else if (c.bolivia) {
       const cal = await salvarCalibracao(env, { bolivia: c.bolivia });
       r = { em: new Date().toISOString(), bolivia: cal.bolivia || null };
     } else {

@@ -376,6 +376,7 @@ export async function salvarCalibracao(env, b) {
   if (b.futuro) {
     const f = b.futuro, usd = nb(f.usd_sc), brl = nb(f.brl_sc), venc = String(f.venc || '').slice(0, 10);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(venc) || !(usd > 3 && usd < 80)) throw new Error('futuro: informe a data de entrega e o preço em US$/sc');
+    if (brl > 0 && !(ref.dolar > 0)) throw new Error('sem a cotação do dólar agora; tente mais tarde');
     const contrato = contratoSoja(venc);
     const q = await yahoo(contrato, 100).catch(() => null);
     if (!q) throw new Error('não achei o contrato ' + contrato + ' de Chicago');
