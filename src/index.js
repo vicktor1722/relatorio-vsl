@@ -30,7 +30,7 @@ import { padronizarSafras, safraAtual, safraPadrao, safrasProntas } from './safr
 
 // onde fica a capa leve de uma foto: "rel/item.jpg" → "rel/item.capa.jpg" (no Google Drive não há)
 const chaveCapa = (chave) => (!chave || String(chave).startsWith('drive:')) ? '' : String(chave).replace(/\.[a-z0-9]+$/i, '') + '.capa.jpg';
-import { dadosParaRelatorio, garantir as garantirAgro, modulosAdmin, padronizarVariedades, rotasAgro, salvarModulos } from './agro.js';
+import { baixaPorRelatorio, baixasRetroativas, dadosParaRelatorio, garantir as garantirAgro, modulosAdmin, padronizarVariedades, rotasAgro, salvarModulos } from './agro.js';
 import { cargaEstoqueSantaPaula, trocarGlifosatoSantaPaula, voltarLastingSantaPaula, trocarZappSantaPaula, tiposSantaPaula, cargaComprasGerais } from './cargaestoque.js';
 import { NOVIDADE_CLIMA, avisarAplicacoes, avisarNovidade, avisarPertoDaHora, chavePublica, garantirPush, rotasPush } from './push.js';
 import { TERMOS_HTML, TERMOS_VERSAO, paginaTermos, rotasTermos } from './termos.js';
@@ -282,7 +282,8 @@ export default {
       ctx.waitUntil(testePushAdm(env).catch((e) => console.log('teste de push:', e.message)));   // notificação de teste para a conta do administrador, uma vez só
       ctx.waitUntil(import('./contavinicius.js').then((m) => m.migrarVinicius(env).then(() => m.marcarVieiraTodos(env))).catch((e) => console.log('conta Vinicius:', e.message)));   // relatórios, fazendas e clientes da conta antiga do Vinicius para a conta dele na equipe Vieira Junior, uma vez só
       ctx.waitUntil(apagarObservacaoAntiga(env).catch((e) => console.log('limpeza da observação:', e.message)));
-      ctx.waitUntil(calibrarPontes1311(env).catch((e) => console.log('calibração Pontes e Lacerda:', e.message))); }
+      ctx.waitUntil(calibrarPontes1311(env).catch((e) => console.log('calibração Pontes e Lacerda:', e.message)));
+      ctx.waitUntil(baixasRetroativas(env).catch((e) => console.log('baixa das visitas:', e.message))); }   // relatórios dos últimos 14 dias dão baixa nas visitas programadas, uma vez só
 
     try {
       /* ================= público ================= */
@@ -364,6 +365,7 @@ export default {
       if (rota === '/api/status/alta') { if (env.ADMIN_KEY && url.searchParams.get('key') === env.ADMIN_KEY && url.searchParams.get('forcar')) return json(await alertaAltaSoja(env, true, url.searchParams.get('modo') || '')); return json(await statusAlta(env)); }
       // situação da mudança da conta do Vinicius para a equipe Vieira Junior (só contagens)
       if (rota === '/api/status/migra-v') { const { statusMigraVinicius } = await import('./contavinicius.js'); return json(await statusMigraVinicius(env)); }
+      if (rota === '/api/status/baixa-visitas') { const v = await env.DB.prepare("SELECT valor FROM config WHERE chave = 'baixa:visitas-1612'").first().catch(() => null); return json(v ? JSON.parse(v.valor) : { pendente: true }); }
       if (rota === '/api/status/calib') { const { results: cs } = await env.DB.prepare("SELECT chave, valor FROM config WHERE chave IN ('calib:pontes-1311','calib:comodoro-1311','calib:futuro-1412')").all().catch(() => ({ results: [] })); const o = {}; (cs || []).forEach((c) => { o[c.chave] = JSON.parse(c.valor); }); return json(Object.keys(o).length ? o : { pendente: true }); }
       if (rota === '/api/status/limpeza') { const c = await env.DB.prepare("SELECT valor FROM config WHERE chave = 'limpeza:protocolos-1211'").first().catch(() => null); return json(c ? JSON.parse(c.valor) : { pendente: true }); }
       // consulta temporária (protegida por chave), só leitura: plantio da La Gloria (conferir a % plantada)
@@ -1044,6 +1046,9 @@ export default {
                 r.produtor || '', r.fazenda || '', safraPadrao(r.safra), r.servico || '', r.responsavel || '',
                 r.data_inicio || null, r.data_fim || null, r.observacoes || '',
                 r.talhoes ? JSON.stringify(r.talhoes) : '', r.status || 'rascunho', r.publicado_em || null).run();
+        // visita feita na fazenda: dá baixa na visita programada desta conta (a do dia ou a atrasada)
+        const hojeV = new Date(Date.now() - 4 * 3600e3).toISOString().slice(0, 10), dV = String(r.data_inicio || '').slice(0, 10);
+        if (r.fazenda_id && dV && dV <= hojeV) await baixaPorRelatorio(env, me.id, r.fazenda_id, dV, r.id).catch(() => 0);
         return json({ ok: true, id: r.id });
       }
 

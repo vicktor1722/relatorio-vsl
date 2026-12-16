@@ -297,6 +297,47 @@ export function ocorrPendente(l, ate) {
   return listaDiasJ(l.feitos).indexOf(d) < 0 && listaDiasJ(l.pular).indexOf(d) < 0 ? d : '';
 }
 
+// relatório (visita) na fazenda num dia: dá baixa nas visitas programadas DESTA conta para aquela fazenda,
+// a do dia ou a atrasada (série: a do dia ou a última que passou). Visita desmarcada à mão ("não feita") não volta.
+// Cobre relatório feito em outro aparelho, só com texto, ou em versão antiga do app (a baixa na hora é feita no celular).
+export async function baixaPorRelatorio(env, uid, fazendaId, diaVis, relId) {
+  const d = dia(diaVis);
+  if (!uid || !fazendaId || !d) return 0;
+  const { results } = await env.DB.prepare(`SELECT * FROM lembretes_agro WHERE usuario_id = ? AND tipo = 'visita' AND fazenda_id = ? AND data <= ?
+      AND (feito = 0 OR repetir > 0)`).bind(uid, fazendaId, d).all().catch(() => ({ results: [] }));
+  let n = 0;
+  for (const l of results || []) {
+    const dOc = ocorrPendente(l, d);
+    if (!dOc) continue;
+    const bxs = lerBaixas(l.baixas);
+    if (bxs[dOc]) continue;   // já tem baixa, ou foi desmarcada à mão
+    bxs[dOc] = { rel: txt(relId, 60), d, por: '' };
+    if (Number(l.repetir) > 0) {
+      const fe = listaDiasJ(l.feitos); if (fe.indexOf(dOc) < 0) fe.push(dOc);
+      await env.DB.prepare('UPDATE lembretes_agro SET feitos = ?, baixas = ? WHERE id = ?').bind(JSON.stringify(fe.sort().slice(-400)), baixasLimpa(bxs), l.id).run();
+    } else {
+      await env.DB.prepare('UPDATE lembretes_agro SET feito = 1, baixas = ? WHERE id = ?').bind(baixasLimpa(bxs), l.id).run();
+    }
+    n++;
+  }
+  return n;
+}
+// uma vez: relatórios dos últimos 14 dias dão baixa nas visitas programadas que ficaram pendentes
+export async function baixasRetroativas(env) {
+  const ch = 'baixa:visitas-1612';
+  const feito = await env.DB.prepare('SELECT valor FROM config WHERE chave = ?').bind(ch).first().catch(() => null);
+  if (feito) return JSON.parse(feito.valor);
+  await env.DB.prepare("INSERT INTO config (chave, valor) VALUES (?, ?) ON CONFLICT(chave) DO NOTHING").bind(ch, JSON.stringify({ rodando: new Date().toISOString() })).run();
+  const hojeL = new Date(Date.now() - 4 * 3600e3).toISOString().slice(0, 10), ini = somaDiasL(hojeL, -14);
+  const { results } = await env.DB.prepare(`SELECT id, usuario_id, fazenda_id, substr(data_inicio, 1, 10) AS d FROM relatorios
+      WHERE fazenda_id IS NOT NULL AND fazenda_id <> '' AND substr(data_inicio, 1, 10) BETWEEN ? AND ? ORDER BY data_inicio`).bind(ini, hojeL).all().catch(() => ({ results: [] }));
+  let baixas = 0;
+  for (const r of results || []) baixas += await baixaPorRelatorio(env, r.usuario_id, r.fazenda_id, r.d, r.id).catch(() => 0);
+  const out = { em: new Date().toISOString(), relatorios: (results || []).length, baixas };
+  await env.DB.prepare('UPDATE config SET valor = ? WHERE chave = ?').bind(JSON.stringify(out), ch).run();
+  return out;
+}
+
 // talhões salvos pelo consultor (nome → true = inteiro, false = parcial) que têm plantio por dia da fazenda:
 // inteiro completa o que falta com um ajuste na data de plantio; parcial tira o ajuste. Talhão sem lançamento da fazenda não muda.
 export async function ajustarInteiro(env, fid, dono, safra, inteiro) {
