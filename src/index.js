@@ -283,7 +283,8 @@ export default {
       ctx.waitUntil(import('./contavinicius.js').then((m) => m.migrarVinicius(env).then(() => m.marcarVieiraTodos(env))).catch((e) => console.log('conta Vinicius:', e.message)));   // relatórios, fazendas e clientes da conta antiga do Vinicius para a conta dele na equipe Vieira Junior, uma vez só
       ctx.waitUntil(apagarObservacaoAntiga(env).catch((e) => console.log('limpeza da observação:', e.message)));
       ctx.waitUntil(calibrarPontes1311(env).catch((e) => console.log('calibração Pontes e Lacerda:', e.message)));
-      ctx.waitUntil(baixasRetroativas(env).catch((e) => console.log('baixa das visitas:', e.message))); }   // relatórios dos últimos 14 dias dão baixa nas visitas programadas, uma vez só
+      ctx.waitUntil(baixasRetroativas(env).catch((e) => console.log('baixa das visitas:', e.message)));
+      ctx.waitUntil(garantirAgro(env).then(() => import('./recuperasan.js')).then((m) => m.recuperarSanIgnacio(env)).catch((e) => console.log('San Ignacio:', e.message))); }   // nomes antigos dos talhões → KML novo, uma vez só   // relatórios dos últimos 14 dias dão baixa nas visitas programadas, uma vez só
 
     try {
       /* ================= público ================= */
@@ -365,8 +366,7 @@ export default {
       if (rota === '/api/status/alta') { if (env.ADMIN_KEY && url.searchParams.get('key') === env.ADMIN_KEY && url.searchParams.get('forcar')) return json(await alertaAltaSoja(env, true, url.searchParams.get('modo') || '')); return json(await statusAlta(env)); }
       // situação da mudança da conta do Vinicius para a equipe Vieira Junior (só contagens)
       if (rota === '/api/status/migra-v') { const { statusMigraVinicius } = await import('./contavinicius.js'); return json(await statusMigraVinicius(env)); }
-      // consulta temporária (só leitura, protegida por chave): talhões do KML antigo e do novo de uma fazenda
-      if (rota === '/api/status/diag-s') { const { consultaSanIgnacio } = await import('./diagsan.js'); const r = await consultaSanIgnacio(env, url.searchParams.get('k')); return r ? json(r) : json({ erro: 'não encontrado' }, 404); }
+      if (rota === '/api/status/recupera-san') { const { statusRecuperaSan } = await import('./recuperasan.js'); return json(await statusRecuperaSan(env)); }
       if (rota === '/api/status/baixa-visitas') { const v = await env.DB.prepare("SELECT valor FROM config WHERE chave = 'baixa:visitas-1612'").first().catch(() => null); return json(v ? JSON.parse(v.valor) : { pendente: true }); }
       if (rota === '/api/status/calib') { const { results: cs } = await env.DB.prepare("SELECT chave, valor FROM config WHERE chave IN ('calib:pontes-1311','calib:comodoro-1311','calib:futuro-1412')").all().catch(() => ({ results: [] })); const o = {}; (cs || []).forEach((c) => { o[c.chave] = JSON.parse(c.valor); }); return json(Object.keys(o).length ? o : { pendente: true }); }
       if (rota === '/api/status/limpeza') { const c = await env.DB.prepare("SELECT valor FROM config WHERE chave = 'limpeza:protocolos-1211'").first().catch(() => null); return json(c ? JSON.parse(c.valor) : { pendente: true }); }
