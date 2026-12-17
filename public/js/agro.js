@@ -1238,6 +1238,7 @@
           obs: r.observacoes || '', criado: r.criado_em || '' };
       }).sort(function (a, b) { return a.d < b.d ? -1 : a.d > b.d ? 1 : 0; });
       var mudou = JSON.stringify(novo) !== JSON.stringify(VISITAS); VISITAS = novo;
+      if (conciliarBaixas()) mudou = true;
       if (mudou && tR && !tR.classList.contains('oculto') && R.view === 'cal') pintarCalendario();
     }).catch(function () { /* sem banco: segue sem as visitas feitas */ });
   }
@@ -1454,6 +1455,24 @@
       }
     }
     if (nomes.length) toast('✓ Visita programada ' + nomes.join(', ') + ' à ' + (rel.fazenda || 'fazenda') + ' marcada como feita', 4500);
+  }
+  // relatório salvo neste aparelho (visita na fazenda) que ainda não deu baixa: a do dia da visita ou a atrasada.
+  // Cobre o relatório começado antes da visita programada ser criada, só com texto, ou numa versão antiga do app.
+  function conciliarBaixas() {
+    var hj = hoje(), ini = addDias(hj, -30), n = 0;
+    (VISITAS || []).forEach(function (v) {
+      if (!v.fazenda_id || !v.d || v.d > hj || v.d < ini) return;
+      (ST.lembretes || []).slice().forEach(function (l) {
+        if (l.tipo !== 'visita' || l.fazenda_id !== v.fazenda_id) return;
+        var oc = ocorrPend(l, v.d), bx = lerBx(l);
+        if (!oc || bx[oc]) return;   // já tem baixa, ou foi desmarcada à mão
+        bx[oc] = { rel: v.id, d: v.d, por: '' };
+        var nl = Object.assign({}, l, { baixas: bx });
+        if (Number(l.repetir) > 0) nl.feitos = lstDias(l.feitos).concat([oc]); else nl.feito = 1;
+        salvarLemb(nl); n++;
+      });
+    });
+    return n > 0;
   }
   // visitas programadas dos colegas para esta fazenda (hoje ou atrasadas), para quem começa a visita escolher
   function programadasEquipe(fid) {

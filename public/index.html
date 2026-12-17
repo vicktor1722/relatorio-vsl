@@ -9,6 +9,23 @@
 <link rel="manifest" href="manifest.webmanifest">
 <title>AMVS Relatório</title>
 <link rel="stylesheet" href="styles.css">
+<script>
+/* Android com "Site para computador" ligado no Chrome: ele ignora o tamanho de celular e monta a tela com
+   ~980 px, e tudo fica miúdo. Aumenta a página na mesma proporção, para voltar ao tamanho do celular. */
+(function () { try {
+  var d = document.documentElement;
+  function ajustar() {
+    var sw = screen.width, iw = window.innerWidth, toque = window.matchMedia && matchMedia('(pointer:coarse)').matches;
+    var z = toque && sw > 0 && sw < 820 && iw > sw * 1.3 ? iw / sw : 1;
+    d.style.zoom = z > 1 ? z.toFixed(3) : '';
+    d.classList.toggle('zoom-cel', z > 1);
+    window.ZOOM_CEL = z;
+  }
+  ajustar();
+  window.addEventListener('resize', ajustar);
+  window.addEventListener('orientationchange', function () { setTimeout(ajustar, 250); });
+} catch (e) { /* segue sem o ajuste */ } })();
+</script>
 </head>
 <body>
 

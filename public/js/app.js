@@ -74,7 +74,7 @@
      de baixo cobre parte da tela e o botão da câmera ficava cortado. */
   function medirAltura() {
     const vv = window.visualViewport;
-    const h = (vv && vv.height) || window.innerHeight;
+    const h = ((vv && vv.height) || window.innerHeight) / (window.ZOOM_CEL || 1);   // "Site para computador": a página está aumentada
     const raiz = document.documentElement;
     if (h) raiz.style.setProperty('--altura', Math.round(h) + 'px');
     // iPhone: com o teclado aberto a janela visível desliza; folhas e telas

@@ -761,3 +761,14 @@ u.c-prev{background:#3B78C3}u.c-apl{background:#2F9E5B}u.c-perto{background:#E0A
 .lista-busca .lb-menu{position:absolute;right:0;top:58px;z-index:50;background:#fff;border-radius:14px;padding:10px;width:min(280px,100%);box-shadow:0 8px 24px rgba(0,0,0,.18)}
 .lista-busca .lb-menu .btn{margin:0 0 8px}
 .lista-busca .lb-menu .btn:last-child{margin-bottom:0}
+
+/* Android com "Site para computador": a página é aumentada (zoom no html) e as medidas em vh/dvh
+   ficariam maiores que a tela; usa a altura medida da janela (--altura, já descontado o zoom) */
+html.zoom-cel .bolha .midia{max-height:calc(var(--altura) * .6)}
+html.zoom-cel .rp-item img,html.zoom-cel .rp-item video,html.zoom-cel .rp-grade.n1 img,html.zoom-cel .rp-grade.n1 video{max-height:calc(var(--altura) * .7)}
+html.zoom-cel.teclado .folha img,html.zoom-cel.teclado .folha video{max-height:calc(var(--altura) * .14)!important}
+html.zoom-cel .ag-mod{max-height:calc(var(--altura) * .9)}
+html.zoom-cel .termos-card{max-height:calc(var(--altura) * .94)}
+html.zoom-cel .campo .rico{max-height:calc(var(--altura) * .42)}
+html.zoom-cel .folha img[style*="dvh"],html.zoom-cel .folha video[style*="dvh"]{max-height:calc(var(--altura) * .34)!important}
+html.zoom-cel .fz-mapa{height:300px}
