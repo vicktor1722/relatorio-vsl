@@ -1955,6 +1955,7 @@
     h += '<h2>Compartilhar</h2><div class="ag-sec"><small>Envie para o gerente ou o operador, sem depender do relatório do cliente.</small><div style="display:flex;gap:8px;margin-top:8px">' +
       '<button class="btn" style="flex:1" data-a="zap">📲 WhatsApp</button><button class="btn secundario" style="flex:1" data-a="pdf">📄 PDF</button></div></div>';
     h += '<label class="ag-sw"><input type="checkbox" data-a="mostrar"' + (r.mostrar ? ' checked' : '') + '> Mostrar no relatório do cliente <small style="color:#6B7B72;font-weight:400">(no app da fazenda e do operador aparece sempre)</small></label>' +
+      (r.mostrar ? '<label class="ag-sw ag-sw2"><input type="checkbox" data-a="aplicrel"' + (dd(r).aplicRel ? ' checked' : '') + '> Mostrar também depois de aplicada <small style="color:#6B7B72;font-weight:400">(sem marcar, a aplicação concluída sai do relatório)</small></label>' : '') +
       '<button class="btn secundario" data-a="copiarrec">📋 Copiar para outra fazenda</button>' +
       '<button class="btn secundario" data-a="editarrec">Editar recomendação</button><button class="btn perigo" data-a="excluirrec">Excluir recomendação</button>';
     pintar(tR, 'Ordem de campo', f ? f.nome : '', '', h);
@@ -2025,7 +2026,7 @@
   function wCopia(r, fid) {
     var d = dd(r), W = novoW(fid);
     W.copia = true; W.safra = r.safra || W.safra; W.op = r.operacao; W.prods = cp(prodsDe(r)); W.calda = d.calda || 100; W.tanque = d.tanque || 3000;
-    W.dae = d.dae || 0; W.data = r.data_prevista && r.data_prevista >= hoje() ? r.data_prevista : hoje(); W.resp = d.resp || ''; W.obs = d.obs || ''; W.mostrar = !!r.mostrar;
+    W.dae = d.dae || 0; W.data = r.data_prevista && r.data_prevista >= hoje() ? r.data_prevista : hoje(); W.resp = d.resp || ''; W.obs = d.obs || ''; W.mostrar = !!r.mostrar; W.aplicRel = !!d.aplicRel;
     W.rep = Number(d.rep) || 0; W.total = Number(d.total) || 1; W.aviso = d.aviso == null ? 3 : Number(d.aviso); W.repMan = true; W.num = Number(d.num) || 1;
     return W;
   }
@@ -2053,7 +2054,7 @@
   function wDeRec(r) {
     var d = dd(r);
     return { passo: 1, id: r.id, faz: r.fazenda_id, safra: r.safra || '', tal: talDe(r).slice(), op: r.operacao, prods: cp(prodsDe(r)), calda: d.calda || 100, tanque: d.tanque || 3000, dae: d.dae || 0,
-      data: r.data_prevista || hoje(), resp: d.resp || '', obs: d.obs || '', mostrar: !!r.mostrar, rep: Number(d.rep) || 0, total: Number(d.total) || 1, aviso: d.aviso == null ? 3 : Number(d.aviso),
+      data: r.data_prevista || hoje(), resp: d.resp || '', obs: d.obs || '', mostrar: !!r.mostrar, aplicRel: !!d.aplicRel, rep: Number(d.rep) || 0, total: Number(d.total) || 1, aviso: d.aviso == null ? 3 : Number(d.aviso),
       repMan: true, num: Number(d.num) || 1, origem: null, feito: cp(feitoDe(r)), prox: cp(proxDe(r)), modelo: '', parte: cp(d.parte || {}) };
   }
   function prodCat(nome) { return ST.produtos.filter(function (p) { return p.nome === nome; })[0]; }
@@ -2322,6 +2323,7 @@
           '<div class="ag-dica">⏱ A contagem começa quando você marcar “aplicada”. Ex.: aplicou em ' + curta(W.data) + ' → a próxima (podem ser outros produtos) vence em <b>' + curta(addDias(W.data, W.rep)) + '</b>, e o alerta aparece aqui e no relatório do cliente ' + W.aviso + ' dia(s) antes.</div>' : '') + '</div>' +
         '<div class="campo"><label>Observação para a aplicação</label><textarea rows="2" data-w="obs" placeholder="Ex.: aplicar com vento abaixo de 10 km/h">' + esc(W.obs) + '</textarea></div>' +
         '<label class="ag-sw"><input type="checkbox" data-w="mostrar"' + (W.mostrar ? ' checked' : '') + '> Mostrar no relatório do cliente <small style="color:#6B7B72;font-weight:400">(no app da fazenda e do operador aparece sempre)</small></label>' +
+        (W.mostrar ? '<label class="ag-sw ag-sw2"><input type="checkbox" data-w="aplicrel"' + (W.aplicRel ? ' checked' : '') + '> Mostrar também depois de aplicada <small style="color:#6B7B72;font-weight:400">(sem marcar, a aplicação concluída sai do relatório)</small></label>' : '') +
         '<div class="ag-sec"><b>Resumo</b><small>' + esc(op) + ' · ' + esc(f ? f.nome : '') + '</small>' +
         (W.rep > 0 ? '<small>🔁 ' + esc(ordTxt(op, W.num)) + ' de ' + W.total + ' · próxima ' + W.rep + ' dias depois · avisa ' + W.aviso + ' dia(s) antes</small>' : '') +
         '<small>' + esc(W.tal.join(', ')) + ' · <b>' + fmt(ha) + ' ha</b></small>' +
@@ -2353,7 +2355,7 @@
     var r = {
       id: W.id || novoId('rc'), fazenda_id: W.faz, safra: W.safra || '', operacao: W.op || 'Dessecação', data_prevista: W.data, mostrar: !!W.mostrar,
       dados: { tal: W.tal.slice(), dae: W.dae || 0, prods: prods, calda: W.calda, tanque: W.tanque, resp: W.resp, obs: W.obs, rep: W.rep, num: W.num || 1, total: W.total, aviso: W.aviso,
-        feito: antes ? cp(feitoDe(antes)) : {}, prox: antes ? cp(proxDe(antes)) : {}, parte: parteLimpa(W) }
+        feito: antes ? cp(feitoDe(antes)) : {}, prox: antes ? cp(proxDe(antes)) : {}, parte: parteLimpa(W), aplicRel: !!W.aplicRel }
     };
     if (antes) { Object.keys(r.dados.feito).forEach(function (t) { if (r.dados.tal.indexOf(t) < 0) delete r.dados.feito[t]; }); }
     if (W.origem) {
@@ -2415,7 +2417,8 @@
     if (w === 'resp') { W.resp = el.value; return; }
     if (w === 'safra') { W.safra = el.value; return; }
     if (w === 'obs') { W.obs = el.value; return; }
-    if (w === 'mostrar') { W.mostrar = el.checked; return; }
+    if (w === 'mostrar') { W.mostrar = el.checked; pintarWiz(); return; }
+    if (w === 'aplicrel') { W.aplicRel = el.checked; return; }
     if (w === 'repon') { W.repMan = true; W.rep = el.checked ? (W.rep || 14) : 0; W.total = el.checked ? Math.max(W.total, 2) : 1; pintarWiz(); return; }
     if (w === 'rep' || w === 'total' || w === 'aviso') {
       W.repMan = true; var v = parseInt(el.value, 10) || 0;
@@ -2595,7 +2598,8 @@
     if (R.view === 'wiz' && el.dataset.w) { entradaWiz(el); return; }
     if (el.dataset.c === 'faz') { R.faz = el.value; ST.ult.faz = R.faz; gravar(); pintarRecs(); return; }
     if (el.dataset.c === 'copfaz') { R.copFaz = el.value; return; }
-    if (el.dataset.a === 'mostrar') { var r = recDe(R.id); r.mostrar = el.checked; salvarRecLocal(r); toast(el.checked ? 'Vai aparecer no relatório do cliente' : 'Escondida do relatório do cliente'); }
+    if (el.dataset.a === 'mostrar') { var r = recDe(R.id); r.mostrar = el.checked; salvarRecLocal(r); toast(el.checked ? 'Vai aparecer no relatório do cliente' : 'Escondida do relatório do cliente'); pintarRecs(); }
+    if (el.dataset.a === 'aplicrel') { var ra = recDe(R.id), da = dd(ra); da.aplicRel = el.checked; salvarRecLocal(ra); toast(el.checked ? 'Depois de aplicada, continua no relatório do cliente' : 'Depois de aplicada, sai do relatório do cliente'); }
   }
 
   /* ---------------- aviso no celular das próximas aplicações (Web Push) ----------------

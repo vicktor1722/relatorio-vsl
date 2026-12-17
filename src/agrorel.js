@@ -148,6 +148,7 @@ function aplicacoes(recs, areas, hoje, plantio, out, semAplicadas) {
       ordem.push(k);
     }
     const g = grupos[k], dt = datasTal(r, porTal);
+    if (d.aplicRel) g.aplicRel = true;   // marcada: mostrar também depois de aplicada
     (Array.isArray(d.aplicReg) ? d.aplicReg : []).forEach((x) => g.reg.push(x));
     talDe(r).forEach((t) => {
       if (dt[t] && (!g.prev[t] || dt[t] < g.prev[t])) g.prev[t] = dt[t];
@@ -165,13 +166,15 @@ function aplicacoes(recs, areas, hoje, plantio, out, semAplicadas) {
   const todas = ordem.map((k) => grupos[k]).sort((a, b) => { const x = ultima(a), y = ultima(b); return x < y ? 1 : x > y ? -1 : 0; });
   const cont = {};
   todas.forEach((g) => { cont[g.op] = Math.max(cont[g.op] || 0, g.num); });   // numeração (1ª, 2ª…) conta todas
-  // relatório: as já aplicadas em todos os talhões ficam de fora (o portal da fazenda mostra todas)
+  // relatório: as já aplicadas em todos os talhões ficam de fora (o portal da fazenda mostra todas),
+  // menos as marcadas "mostrar também depois de aplicada"
   const aplicada = (g) => g.tal.length > 0 && g.tal.every((t) => g.feito[t]);
-  const lista = semAplicadas ? todas.filter((g) => !aplicada(g)) : todas;
+  const lista = semAplicadas ? todas.filter((g) => !aplicada(g) || g.aplicRel) : todas;
+  const nApl = lista.filter(aplicada).length, nFaz = lista.length - nApl;
   if (!lista.length) return '';
   const haDe = (g) => g.tal.reduce((s, t) => s + (g.ha[t] || 0), 0);
 
-  let h = '<h2 class="talhao">' + tr('Aplicações') + '<small>' + tr(semAplicadas ? lista.length + ' a fazer ou em andamento' : lista.length + ' no total') + '</small></h2>' +
+  let h = '<h2 class="talhao">' + tr('Aplicações') + '<small>' + tr(semAplicadas ? [nFaz ? nFaz + ' a fazer ou em andamento' : '', nApl ? nApl + (nApl > 1 ? ' aplicadas' : ' aplicada') : ''].filter(Boolean).join(' · ') : lista.length + ' no total') + '</small></h2>' +
     '<div class="ap-sub">' + tr('Dose por hectare e quantidade total para a área de cada aplicação.') + '</div>';
   lista.forEach((g) => {
     const feitos = g.tal.filter((t) => g.feito[t]), datas = feitos.map((t) => g.feito[t]).sort(), ha = haDe(g);
