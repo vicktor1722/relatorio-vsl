@@ -1178,7 +1178,8 @@
       const tipo = (b.type || '').indexOf('video') === 0 ? 'video' : (b.type || '').indexOf('audio') === 0 ? 'audio' : 'foto';
       const r = await adicionarMidia(b, tipo, null, { n: i + 1, total: arquivos.length }, fixo);
       if (r) ok++;
-      if (!fixo && r && r.repetir) fixo = { legenda: r.legenda, talhao: r.talhao, talhao_id: r.talhao_id };
+      // "usar este talhão nos seguintes": o talhão escolhido vale para todos (sem trocar pelo GPS)
+      if (!fixo && r && r.repetir) fixo = { legenda: r.legenda, talhao: r.talhao, talhao_id: r.talhao_id, manual: true };
     }
     if (arquivos.length > 1) toast(ok + ' de ' + arquivos.length + ' adicionado(s)');
   }
