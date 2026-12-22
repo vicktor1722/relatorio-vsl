@@ -284,7 +284,7 @@ export default {
       ctx.waitUntil(apagarObservacaoAntiga(env).catch((e) => console.log('limpeza da observação:', e.message)));
       ctx.waitUntil(calibrarPontes1311(env).catch((e) => console.log('calibração Pontes e Lacerda:', e.message)));
       ctx.waitUntil(baixasRetroativas(env).catch((e) => console.log('baixa das visitas:', e.message)));
-      ctx.waitUntil(import('./logoconta.js').then((m) => m.aplicarLogoFrancisco(env)).catch((e) => console.log('logo Francisco:', e.message)));   // logo CSI AGRO na conta do Francisco Antero, uma vez só
+      ctx.waitUntil(import('./logoconta.js').then((m) => m.aplicarLogoFrancisco(env).then(() => m.aplicarLogoGislaine(env))).catch((e) => console.log('logo das contas:', e.message)));   // logo CSI AGRO (Francisco Antero) e AGRO AMAZÔNIA (Gislaine), uma vez só cada
       ctx.waitUntil(garantirAgro(env).then(() => import('./recuperasan.js')).then((m) => m.recuperarSanIgnacio(env)).catch((e) => console.log('San Ignacio:', e.message))); }   // nomes antigos dos talhões → KML novo, uma vez só   // relatórios dos últimos 14 dias dão baixa nas visitas programadas, uma vez só
 
     try {
