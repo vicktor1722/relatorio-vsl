@@ -284,6 +284,7 @@ export default {
       ctx.waitUntil(apagarObservacaoAntiga(env).catch((e) => console.log('limpeza da observação:', e.message)));
       ctx.waitUntil(calibrarPontes1311(env).catch((e) => console.log('calibração Pontes e Lacerda:', e.message)));
       ctx.waitUntil(baixasRetroativas(env).catch((e) => console.log('baixa das visitas:', e.message)));
+      ctx.waitUntil(import('./logoconta.js').then((m) => m.aplicarLogoFrancisco(env)).catch((e) => console.log('logo Francisco:', e.message)));   // logo CSI AGRO na conta do Francisco Antero, uma vez só
       ctx.waitUntil(garantirAgro(env).then(() => import('./recuperasan.js')).then((m) => m.recuperarSanIgnacio(env)).catch((e) => console.log('San Ignacio:', e.message))); }   // nomes antigos dos talhões → KML novo, uma vez só   // relatórios dos últimos 14 dias dão baixa nas visitas programadas, uma vez só
 
     try {
@@ -366,6 +367,7 @@ export default {
       if (rota === '/api/status/alta') { if (env.ADMIN_KEY && url.searchParams.get('key') === env.ADMIN_KEY && url.searchParams.get('forcar')) return json(await alertaAltaSoja(env, true, url.searchParams.get('modo') || '')); return json(await statusAlta(env)); }
       // situação da mudança da conta do Vinicius para a equipe Vieira Junior (só contagens)
       if (rota === '/api/status/migra-v') { const { statusMigraVinicius } = await import('./contavinicius.js'); return json(await statusMigraVinicius(env)); }
+      if (rota === '/api/status/logo-conta') { const { statusLogoFrancisco } = await import('./logoconta.js'); return json(await statusLogoFrancisco(env)); }
       if (rota === '/api/status/recupera-san') { const { statusRecuperaSan } = await import('./recuperasan.js'); return json(await statusRecuperaSan(env)); }
       if (rota === '/api/status/baixa-visitas') { const v = await env.DB.prepare("SELECT valor FROM config WHERE chave = 'baixa:visitas-1612'").first().catch(() => null); return json(v ? JSON.parse(v.valor) : { pendente: true }); }
       if (rota === '/api/status/calib') { const { results: cs } = await env.DB.prepare("SELECT chave, valor FROM config WHERE chave IN ('calib:pontes-1311','calib:comodoro-1311','calib:futuro-1412')").all().catch(() => ({ results: [] })); const o = {}; (cs || []).forEach((c) => { o[c.chave] = JSON.parse(c.valor); }); return json(Object.keys(o).length ? o : { pendente: true }); }
@@ -877,7 +879,9 @@ export default {
           responsaveis: resp.results || [],
           max_responsaveis: limiteResp,
           // equipe "tudo em comum": quando o logo do Adm mudou (o app baixa o perfil de novo se for diferente)
-          logo_equipe: await perfilDaEquipe(env, me.id).then((pe) => (pe ? String(pe.atualizado_em || '1') : '')).catch(() => ''),
+          // (ou o logo da própria conta trocado pelo administrador: 'adm-…')
+          logo_equipe: await perfilDaEquipe(env, me.id).then((pe) => (pe ? String(pe.atualizado_em || '1') : ''))
+            .then((m) => m || import('./logoconta.js').then((x) => x.marcaLogoAdm(env, me.id))).catch(() => ''),
           // trocas de nome de talhão já feitas no servidor: o app ajusta as cópias guardadas no aparelho
           renomeios: (await listaRenomeios(env)).filter((x) => (faz.results || []).some((f) => f.id === x.fazenda_id))
         });
