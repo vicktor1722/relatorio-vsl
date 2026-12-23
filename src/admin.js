@@ -1340,6 +1340,9 @@ ${AGRO_CSS}
     var t = dados.totais;
     var pub = t.publicados != null ? t.publicados : dados.relatorios.filter(function (r) { return r.status === 'publicado'; }).length;
     var adm = !!(dados.eu && dados.eu.admin);
+    // armazenamento e números gerais: só no painel do administrador; as outras contas não veem este bloco
+    if (!adm) { $('#kpis').innerHTML = ''; $('#kpis').className = 'cartoes'; $('#kpis').style.display = 'none'; return; }
+    $('#kpis').style.display = '';
     // recolhido: só o círculo do armazenamento; tocando abre os números
     var pc = t.limite ? Math.min(100, t.bytes / t.limite * 100) : 0, aberto = false;
     try { aberto = localStorage.getItem('vsl-kpis') === '1'; } catch (e) {}
