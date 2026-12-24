@@ -386,13 +386,56 @@ export async function salvarCalibracao(env, b) {
   MEM_CAL = null; MEM = null;
   return atual;
 }
-// preço calibrado para um local: ponto mais perto (até 150 km) e futuro (até 250 km de algum ponto)
+/* Regiões de preço da soja disponível (pedido de 24/12/2026: cada usuário recebe o preço da região que atende).
+   1) Calibradas: cotação real informada (Pontes e Lacerda, Comodoro…), valem até 400 km e acompanham o porto.
+   2) Praças: o preço do dia publicado pelo sindicato/cooperativa de cada praça da tabela do Notícias Agrícolas
+      (Campo Novo do Parecis, Tangará da Serra, Sorriso…; o IMEA não tem preço por município). Valem até 150 km
+      da praça e só enquanto ela tem preço recente (até 7 dias antes do fechamento mais novo da tabela).
+   Cada fazenda fica com a região mais perto dela entre as que valem. Município calibrado à mão: vale a calibração. */
+const RAIO_CAL = 400, RAIO_PRACA = 150;
+const semUf = (n) => String(n || '').replace(/\/[A-Z]{2}$/, '');
+function pracasRecentes(m) {
+  const tab = m && m.pracas && m.pracas.soja;
+  if (!tab) return [];
+  const nomes = Object.keys(tab);
+  if (!nomes.length) return [];
+  const ult = nomes.map((n) => tab[n][tab[n].length - 1].d).sort().pop();
+  const limite = new Date(new Date(ult + 'T12:00:00Z').getTime() - 7 * 864e5).toISOString().slice(0, 10);
+  return nomes.filter((n) => PRACAS[n] && tab[n][tab[n].length - 1].d >= limite);
+}
+// regiões de preço: as calibradas + as praças com preço recente
+export function pontosRegiao(m, cal) {
+  const pts = ((cal && cal.pontos) || []).slice();
+  pracasRecentes(m).forEach((n) => {
+    if (pts.some((p) => p.municipio === semUf(n))) return;
+    pts.push({ auto: true, praca: n, municipio: semUf(n), uf: n.slice(-2), lat: PRACAS[n][0], lon: PRACAS[n][1] });
+  });
+  return pts;
+}
+// região de um local: a mais perto entre as que valem (calibrada até 400 km, praça até 150 km); null se nenhuma
+export function regiaoMaisPerto(pontos, local) {
+  let pt = null, dmin = Infinity;
+  (pontos || []).forEach((p) => {
+    const d = km([local.lat, local.lon], [p.lat, p.lon]);
+    if (d <= (p.auto ? RAIO_PRACA : RAIO_CAL) && d < dmin) { dmin = d; pt = p; }
+  });
+  return pt ? { pt, km: dmin } : null;
+}
+
+// preço calibrado para um local: região mais perto (ver acima) e futuro (até 400 km de alguma região)
 export function calibrado(m, cal, local) {
   if (!cal || !local) return null;
-  let pt = null, dmin = Infinity;
-  (cal.pontos || []).forEach((p) => { const d = km([local.lat, local.lon], [p.lat, p.lon]); if (d < dmin) { dmin = d; pt = p; } });
+  const rg = regiaoMaisPerto(pontosRegiao(m, cal), local);
+  const pt = rg ? rg.pt : null, dmin = rg ? rg.km : Infinity;
   const out = {};
-  if (pt && dmin <= 400) {
+  if (pt && pt.auto) {   // região da praça: o preço do dia publicado pelo sindicato/cooperativa
+    const s = m.pracas.soja[pt.praca], u = s[s.length - 1], a = s.length > 1 ? s[s.length - 2] : null;
+    const ps = m.portos && m.portos.soja && m.portos.soja['Paranaguá'], porto = ps ? ps[ps.length - 1] : null;
+    out.disp = { auto: true, praca: pt.praca, municipio: pt.municipio, uf: pt.uf, km: Math.round(dmin), preco_ref: u.p, data: u.d,
+      porto: 'Paranaguá', porto_hoje: porto ? porto.p : null, porto_em: porto ? porto.d : null, porto_ref: porto ? porto.p : null,
+      dif: porto ? r2(u.p - porto.p) : null, preco: u.p, ajuste_frete: 0,
+      var: a ? r2((u.p - a.p) / a.p * 100) : null, serie: s.slice(-15).map((x) => x.p) };
+  } else if (pt) {
     const ps = m.portos && m.portos.soja && m.portos.soja[pt.ref.porto];
     const porto = ps ? ps[ps.length - 1] : null;
     if (porto) {
@@ -410,7 +453,9 @@ export function calibrado(m, cal, local) {
     }
   }
   const f = cal.futuro;
-  if (f && m.cbot_fut && dmin <= 400) {
+  // futuro: só perto de uma região calibrada (a base e o dólar a termo são da cotação informada)
+  const perto = (cal.pontos || []).some((p) => km([local.lat, local.lon], [p.lat, p.lon]) <= RAIO_CAL);
+  if (f && m.cbot_fut && perto) {
     const base = f.usd_sc / BU_SC - f.ref.cbot;   // base da região sobre o contrato de Chicago (US$/bu)
     const usd = (m.cbot_fut.preco + base) * BU_SC;
     const prem = f.brl_sc ? f.brl_sc / (f.usd_sc * f.ref.dolar) - 1 : 0;   // dólar a termo implícito no preço em reais

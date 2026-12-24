@@ -732,7 +732,9 @@ ${EXPORTA_CHUVA_JS}
         '<div class="pf-pe">O mapa da chuva fica abaixo dos gráficos, com o ponto desta fazenda.</div>';
     }
     var CC = F && F.calib;
-    if (CC && CC.disp) h += '<div class="pf-sec">💰 Preço da soja (calibrado)</div><div class="pf-conta">Porto ' + esc(CC.disp.porto) + ' hoje <b>R$ ' + pfN(CC.disp.porto_hoje, 2) + '</b> ' +
+    if (CC && CC.disp && CC.disp.auto) h += '<div class="pf-sec">💰 Preço da soja (praça)</div><div class="pf-conta">Disponível em ' + esc(CC.disp.municipio) + ' <b>R$ ' + pfN(CC.disp.preco, 2) + '/sc</b> · preço do dia do sindicato/cooperativa (' + pfBr(CC.disp.data) + ')' +
+      (CC.futuro ? '<br>🗓️ Futuro ' + pfBr(CC.futuro.venc) + '/' + CC.futuro.venc.slice(2, 4) + ': <b>US$ ' + pfN(CC.futuro.usd, 2) + '</b>' + (CC.futuro.brl ? ' · <b>R$ ' + pfN(CC.futuro.brl, 2) + '</b>' : '') + '/sc' : '') + '</div>';
+    else if (CC && CC.disp) h += '<div class="pf-sec">💰 Preço da soja (calibrado)</div><div class="pf-conta">Porto ' + esc(CC.disp.porto) + ' hoje <b>R$ ' + pfN(CC.disp.porto_hoje, 2) + '</b> ' +
       (CC.disp.dif < 0 ? '−' : '+') + ' diferença da região <b>R$ ' + pfN(Math.abs(CC.disp.dif), 2) + '</b> = <b>R$ ' + pfN(CC.disp.preco, 2) + '/sc</b> disponível<br>Calibrado com ' + esc(CC.disp.municipio) + ' (R$ ' + pfN(CC.disp.preco_ref, 2) + ' em ' + pfBr(CC.disp.data) + ')' +
       (CC.futuro ? '<br>🗓️ Futuro ' + pfBr(CC.futuro.venc) + '/' + CC.futuro.venc.slice(2, 4) + ': <b>US$ ' + pfN(CC.futuro.usd, 2) + '</b>' + (CC.futuro.brl ? ' · <b>R$ ' + pfN(CC.futuro.brl, 2) + '</b>' : '') + '/sc' : '') + '</div>';
     else if (F) h += '<div class="pf-sec">💰 Preço da soja</div><div class="pf-conta">Porto ' + esc(F.porto.nome) + ' <b>R$ ' + pfN(F.porto.preco, 2) + '</b> − frete <b>R$ ' + pfN(F.frete.sc, 2) + '</b> (R$ ' + pfN(F.frete.rt) + '/t' + (F.frete.estimado ? ', estimado' : '') + ')' +

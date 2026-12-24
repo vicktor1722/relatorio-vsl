@@ -9,13 +9,15 @@
      Disponível Pontes e Lacerda: R$ 128,00 (+R$ 1,00) 🔺 maior em 30 dias
      Futuro 30/04: R$ 123,55 (+0,6%)
      Dólar: R$ 5,64 (+0,2%)
-   O disponível é o da região calibrada mais perto da fazenda (até 400 km), com o último fechamento do porto.
+   O disponível é o da região mais perto da fazenda: calibrada (até 400 km, último fechamento do porto) ou, desde
+   24/12/2026, a praça do sindicato/cooperativa com preço do dia (até 150 km; ex.: Campo Novo do Parecis). A linha
+   do futuro só vai para regiões até 400 km de uma calibrada (a base do futuro é a da cotação informada), igual ao card.
    Quem recebe: o gerente/dono da fazenda (login do portal, nunca o operador), o consultor no app de campo (as
    fazendas da conta e da equipe, igual ao que ele vê no app: o usuário comum recebe as do Adm) e todas as contas
    do painel (menos o acesso só à Timeline). O status guarda contagens (sem nomes) de quem foi tentado e recebeu.
    Dia sem pregão em Chicago (feriado) não manda. Histórico em config 'alta:soja'; resumo em /api/status/alta.
    ============================================================ */
-import { calibracao, calibrado, futuroAgora, geocodificar, km, mercadoGeral } from './mercado.js';
+import { calibracao, calibrado, futuroAgora, geocodificar, km, mercadoGeral, pontosRegiao, regiaoMaisPerto } from './mercado.js';
 import { naBolivia } from './bolivia.js';
 import { enviarParaConta } from './push.js';
 import { guardarAviso } from './avisos.js';
@@ -114,8 +116,17 @@ async function resumoDoDia(env, forcar) {
   const ultPorto = ps && ps.length ? ps[ps.length - 1].d : '';
   res.porto = ultPorto;
   const portoNovo = ultPorto !== est.porto;   // a fonte do porto às vezes não publica no dia: aí o disponível não conta como alta de novo
-  const pontos = (cal.pontos || []).map((p) => {
-    const x = { municipio: p.municipio, lat: p.lat, lon: p.lon, r: null };
+  est.praca_em = est.praca_em || {};
+  const pontos = pontosRegiao(m, cal).map((p) => {
+    const x = { municipio: p.municipio, lat: p.lat, lon: p.lon, auto: !!p.auto, r: null,
+      fut: !p.auto || (cal.pontos || []).some((q) => km([p.lat, p.lon], [q.lat, q.lon]) <= 400) };
+    if (p.auto) {   // praça: o preço do dia publicado (a série da própria praça é o histórico)
+      const s = m.pracas.soja[p.praca], u = s[s.length - 1];
+      x.r = Object.assign(conferir(est, 'disp:' + p.municipio, u.d, u.p, s.slice(0, -1)), { em: u.d, praca: true });
+      if (est.praca_em[p.municipio] === u.d) x.r.nova = false;   // a praça não publicou preço novo: não conta como alta de novo
+      est.praca_em[p.municipio] = u.d;
+      return x;
+    }
     const c = calibrado(m, cal, { lat: p.lat, lon: p.lon });
     if (c && c.disp) {
       const inicio = ps.slice(0, -1).map((y) => ({ d: y.d, p: r2(y.p + c.disp.dif) }));
@@ -136,15 +147,16 @@ async function resumoDoDia(env, forcar) {
 function mensagemResumo(rFut, dolar, dia) {
   const alta = ' 🔺 maior em 30 dias', res = { dia };
   const linhaReg = (x) => 'Disponível ' + x.municipio + ': ' + brl(x.r.preco) + (x.r.dif ? ' (' + sinal(x.r.dif, 2).replace(/^([+−])/, '$1R$ ') + ')' : '') +
-    (x.r.em && x.r.em !== res.dia ? ' · porto de ' + dataBR(x.r.em) : '') + (x.r.nova ? alta : '');
+    (x.r.em && x.r.em !== res.dia ? (x.r.praca ? ' · praça de ' : ' · porto de ') + dataBR(x.r.em) : '') + (x.r.nova ? alta : '');
   const linhaFut = 'Futuro ' + dataBR(rFut.venc) + ': ' + (rFut.moeda === 'R$' ? brl(rFut.preco) : 'US$ ' + num(rFut.preco, 2)) +
     (rFut.pc != null ? ' (' + sinal(rFut.pc, 1) + '%)' : '') + (rFut.nova ? alta : '');
   const linhaUsd = dolar ? 'Dólar: ' + brl(dolar.preco) + (dolar.var != null ? ' (' + sinal(dolar.var, 1) + '%)' : '') : '';
   return (regs, porReg) => {
-    const emAlta = rFut.nova || regs.some((g) => g.r.nova);
+    const comFut = regs.some((g) => g.fut !== false);   // futuro: só perto de uma região calibrada (até 400 km)
+    const emAlta = (comFut && rFut.nova) || regs.some((g) => g.r.nova);
     const extra = porReg && regs.length > 1 ? (g) => ' · ' + porReg.get(g).length + (porReg.get(g).length === 1 ? ' fazenda' : ' fazendas') : null;
     return { title: emAlta ? '📈 Soja em alta hoje' : '📊 Soja hoje · fechamento',
-      body: regs.map((g) => linhaReg(g) + (extra ? extra(g) : '')).concat([linhaFut], linhaUsd ? [linhaUsd] : []).join('\n'), tag: 'resumo-soja' };
+      body: regs.map((g) => linhaReg(g) + (extra ? extra(g) : '')).concat(comFut ? [linhaFut] : [], linhaUsd ? [linhaUsd] : []).join('\n'), tag: 'resumo-soja' };
   };
 }
 
@@ -202,9 +214,8 @@ async function enviar(env, pontos, montar, res, forcar) {
     if ((!c || typeof c.lat !== 'number') && f.municipio) c = await geocodificar(f.municipio, f.uf || 'MT').catch(() => null);   // sem mapa: município
     if (!c || typeof c.lat !== 'number') continue;
     if (naBolivia(c)) continue;   // fazenda na Bolívia: preço em US$/t (San Ignacio), não entra no aviso em R$/sc
-    let melhor = null, dmin = Infinity;
-    pontos.forEach((x) => { const d = km([c.lat, c.lon], [x.lat, x.lon]); if (d < dmin) { dmin = d; melhor = x; } });
-    if (melhor && dmin <= 400) regiaoDe[f.id] = melhor;
+    const rg = regiaoMaisPerto(pontos, c);   // calibrada até 400 km, praça até 150 km
+    if (rg) regiaoDe[f.id] = rg.pt;
   }
   const { results: subs } = await env.DB.prepare('SELECT DISTINCT usuario_id FROM push_assinaturas').all();
   const temCelular = new Set((subs || []).map((x) => x.usuario_id));
