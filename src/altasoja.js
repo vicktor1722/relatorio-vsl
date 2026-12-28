@@ -274,6 +274,9 @@ async function enviar(env, pontos, montar, res, forcar) {
       if (temCelular.has(para)) fila.push({ para, k: 'painel', msg });
     } catch (e) { const k = 'erro: ' + String((e && e.message) || e).slice(0, 80); dg.falhas[k] = (dg.falhas[k] || 0) + 1; }
   }
+  // fazendas por região (só contagens), para conferir quem caiu em cada uma
+  dg.por_regiao = {};
+  Object.values(regiaoDe).forEach((g) => { dg.por_regiao[g.municipio] = (dg.por_regiao[g.municipio] || 0) + 1; });
   res.fila = { total: fila.length, restam: fila.length };
   return fila;
 }
@@ -287,5 +290,11 @@ export async function statusAlta(env) {
       .bind(new Date(Date.now() - 48 * 3600e3).toISOString()).all();
     push = results || [];
   } catch (x) { push = { erro: String(x.message || x).slice(0, 80) }; }
-  return { resumo: e.resultado || { pendente: true }, alerta_futuro: e.alerta_status || { pendente: true }, ultimo_alerta: e.alerta_fut || null, push };
+  // fazendas e contas por estado (só contagens; UF cadastrada na fazenda)
+  let estados = null;
+  try {
+    const { results } = await env.DB.prepare("SELECT UPPER(TRIM(COALESCE(uf, ''))) AS uf, COUNT(*) AS fazendas, COUNT(DISTINCT usuario_id) AS contas FROM fazendas GROUP BY 1 ORDER BY 2 DESC").all();
+    estados = results || [];
+  } catch (x) { estados = { erro: String(x.message || x).slice(0, 80) }; }
+  return { resumo: e.resultado || { pendente: true }, alerta_futuro: e.alerta_status || { pendente: true }, ultimo_alerta: e.alerta_fut || null, push, estados };
 }
