@@ -68,3 +68,50 @@ export async function diagEspaco(env, k) {
   }
   return out;
 }
+
+/* Redução dos vídeos pesados já guardados (pedido de 28/12/2026, opção 3).
+   O servidor do app não converte vídeo: a conversão para 720p é feita fora e devolvida aqui.
+   Antes de trocar, o original é copiado para 'copia-video/<chave>' (fica até ser liberado com acao=limpar-copias).
+   Só troca se o novo for menor que 80% do original. Tudo protegido pela mesma chave. */
+export async function videosPesados(env, req, url) {
+  const k = url.searchParams.get('k');
+  if (!k || (await sha256(k)) !== CHAVE_SHA) return { status: 401, corpo: { erro: 'chave' } };
+  if (!env.MIDIA) return { status: 400, corpo: { erro: 'sem R2' } };
+  const acao = url.searchParams.get('acao');
+  const id = url.searchParams.get('id') || '';
+  if (acao === 'lista') {
+    const { results } = await env.DB.prepare(`SELECT id, midia, mime, bytes, duracao_s FROM itens WHERE tipo = 'video' AND midia IS NOT NULL
+        AND midia NOT LIKE 'drive:%' AND bytes > 3145728 AND (duracao_s IS NULL OR duracao_s <= 0 OR bytes * 8.0 / duracao_s > 2500000) ORDER BY bytes DESC`).all();
+    return { corpo: { videos: (results || []).map((r) => ({ id: r.id, bytes: r.bytes, dur: r.duracao_s, mime: r.mime })) } };
+  }
+  const it = id ? await env.DB.prepare("SELECT id, midia, mime, bytes FROM itens WHERE id = ? AND tipo = 'video'").bind(id).first() : null;
+  if (acao === 'baixar') {
+    if (!it) return { status: 404, corpo: { erro: 'item' } };
+    const o = await env.MIDIA.get(it.midia);
+    if (!o) return { status: 404, corpo: { erro: 'arquivo' } };
+    return { arquivo: o.body };
+  }
+  if (acao === 'trocar' && req.method === 'POST') {
+    if (!it) return { status: 404, corpo: { erro: 'item' } };
+    const dados = await req.arrayBuffer();
+    const orig = await env.MIDIA.head(it.midia);
+    if (!orig) return { status: 404, corpo: { erro: 'arquivo' } };
+    if (dados.byteLength < 50000 || dados.byteLength > orig.size * 0.8) return { status: 400, corpo: { erro: 'não ficou menor', novo: dados.byteLength, orig: orig.size } };
+    const b = new Uint8Array(dados.slice(4, 8));
+    if (String.fromCharCode(...b) !== 'ftyp') return { status: 400, corpo: { erro: 'não é mp4' } };
+    const copia = 'copia-video/' + it.midia;
+    if (!(await env.MIDIA.head(copia))) {
+      const o = await env.MIDIA.get(it.midia);
+      await env.MIDIA.put(copia, o.body, { httpMetadata: orig.httpMetadata, customMetadata: { mime: it.mime || '', bytes: String(it.bytes || orig.size) } });
+    }
+    await env.MIDIA.put(it.midia, dados, { httpMetadata: { contentType: 'video/mp4' } });
+    await env.DB.prepare("UPDATE itens SET bytes = ?, mime = 'video/mp4' WHERE id = ?").bind(dados.byteLength, it.id).run();
+    return { corpo: { ok: true, antes: orig.size, depois: dados.byteLength } };
+  }
+  if (acao === 'copias') {
+    let n = 0, b = 0, cursor;
+    do { const l = await env.MIDIA.list({ prefix: 'copia-video/', cursor, limit: 1000 }); (l.objects || []).forEach((o) => { n++; b += o.size; }); cursor = l.truncated ? l.cursor : null; } while (cursor);
+    return { corpo: { copias: n, mb: mb(b) } };
+  }
+  return { status: 400, corpo: { erro: 'acao' } };
+}

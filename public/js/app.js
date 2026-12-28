@@ -674,8 +674,10 @@
     return new Blob([buf], { type: file.type || 'application/octet-stream' });
   }
 
+  // fotos com até 1600 px no lado maior (28/12/2026: antes 2048; na tela e no PDF fica igual e ocupa ~35% menos)
+  const FOTO_MAX = 1600;
   function desenhar(fonte, lado, alt, qualidade) {
-    const escala = Math.min(1, 2048 / Math.max(lado, alt));
+    const escala = Math.min(1, FOTO_MAX / Math.max(lado, alt));
     const w = Math.max(1, Math.round(lado * escala)), h = Math.max(1, Math.round(alt * escala));
     const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
     cv.getContext('2d').drawImage(fonte, 0, 0, w, h);
@@ -888,7 +890,7 @@
       };
       folha.querySelector('#legOk').onclick = function () {
         if (precisaGps && !gpsOk()) { toast('Aguarde a localização do GPS para adicionar'); return; }
-        if (tipo === 'video' && blob && blob.size > VIDEO_REDUZIR_MB * 1048576 && !st.ctxVideo) st.ctxVideo = ctxDoToque();
+        if (tipo === 'video' && blob && blob.size > VIDEO_MIN_MB * 1048576 && !st.ctxVideo) st.ctxVideo = ctxDoToque();
         fechar2(resposta());
       };
       const mais = folha.querySelector('#legMais');
@@ -906,14 +908,14 @@
   // Adiciona uma mídia já com a folha de legenda. `fixo` repete talhão/legenda sem perguntar.
   async function adicionarMidia(blob, tipo, extras, posicao, fixo) {
     if (tipo === 'foto') {
-      try { blob = await comprimirImagem(blob, 2048, st.cfg.qualidade); } catch (e) { /* mantém original */ }
+      try { blob = await comprimirImagem(blob, FOTO_MAX, st.cfg.qualidade); } catch (e) { /* mantém original */ }
     }
-    // vídeo da câmera do celular ou da galeria: lê a duração e, se for grande, reduz depois da legenda
-    const grande = tipo === 'video' && blob.size > VIDEO_REDUZIR_MB * 1048576 && podeReduzirVideo();
+    // vídeo da câmera do celular ou da galeria: lê a duração e, se for pesado, reduz para 720p depois da legenda
     if (tipo === 'video' && !(extras && extras.duracao_s)) {
       const d = await duracaoVideo(blob);
       if (d) extras = Object.assign({}, extras, { duracao_s: +d.toFixed(1) });
     }
+    const grande = tipo === 'video' && videoPesado(blob, extras && extras.duracao_s) && podeReduzirVideo();
     // lote do 📷＋ esperando: a foto nova entra nele; vídeo ou vários da galeria esperam o lote fechar antes
     let lote = fixo ? null : await lerLote();
     if (lote && !loteDaqui(lote)) lote = null;
@@ -967,6 +969,14 @@
      suporte, app minimizado 3 vezes), o original é enviado como antes — o registro nunca se perde:
      ele já está guardado e só fica esperando (sync_state 'preparando'). */
   const VIDEO_REDUZIR_MB = 25;
+  // 28/12/2026: todo vídeo vai em 720p. Reduz também os menores que 25 MB quando a taxa passa de 2,5 Mbps
+  // (vídeo em 1080p/4K da câmera do celular); os que já vêm leves (até ~3 MB) sobem como estão.
+  const VIDEO_MIN_MB = 3, VIDEO_TAXA = 2500000;
+  function videoPesado(blob, dur) {
+    if (!blob) return false;
+    if (blob.size > VIDEO_REDUZIR_MB * 1048576) return true;
+    return blob.size > VIDEO_MIN_MB * 1048576 && dur > 0 && blob.size * 8 / dur > VIDEO_TAXA;
+  }
   function podeReduzirVideo() {
     return !!(window.MediaRecorder && HTMLCanvasElement.prototype.captureStream && (window.AudioContext || window.webkitAudioContext));
   }
@@ -1026,7 +1036,7 @@
       const imagem = cv.captureStream(30).getVideoTracks()[0];
       faixas = [imagem].concat(dest.stream.getAudioTracks());
       const mime = tipoVideoSaida();
-      const op = { videoBitsPerSecond: 2500000, audioBitsPerSecond: 96000 };
+      const op = { videoBitsPerSecond: 1500000, audioBitsPerSecond: 96000 };   // 720p ~11 MB por minuto
       if (mime) op.mimeType = mime;
       rec = new MediaRecorder(new MediaStream(faixas), op);
       const partes = [];
@@ -1192,7 +1202,7 @@
       // (ela fica ligada por alguns minutos entre uma foto e outra) e só pergunta quando precisa
       st.stream = streamViva();
       if (!st.stream) {
-        const alt = st.modoVideo || st.cfg.video === 1080 ? 1080 : 720;
+        const alt = 720;   // 28/12/2026: vídeo sempre em 720p (antes o vídeo segurando o botão saía em 1080p)
         st.stream = await navigator.mediaDevices.getUserMedia({
           video: { facingMode: st.facing, width: { ideal: alt === 1080 ? 1920 : 1280 }, height: { ideal: alt } },
           audio: true
@@ -1295,7 +1305,7 @@
     const tipos = ['video/mp4;codecs=avc1', 'video/webm;codecs=vp9,opus', 'video/webm'];
     const mime = tipos.find(function (t) { return MediaRecorder.isTypeSupported(t); }) || '';
     st.chunks = [];
-    const taxa = st.modoVideo ? 6000000 : st.cfg.video === 1080 ? 2500000 : 1200000;
+    const taxa = st.modoVideo ? 1500000 : 1200000;   // 720p (antes 6 Mbps em 1080p no vídeo segurando o botão)
     st.recorder = new MediaRecorder(st.stream, mime ? { mimeType: mime, videoBitsPerSecond: taxa } : undefined);
     st.recorder.ondataavailable = function (e) { if (e.data.size) st.chunks.push(e.data); };
     st.recorder.onstop = function () {
@@ -2302,7 +2312,7 @@
     $('#cfgEmail').value = st.cfg.email || '';
     mostrarLogo();
     $('#cfgQualidade').value = String(st.cfg.qualidade || 0.82);
-    $('#cfgVideo').value = String(st.cfg.video || 720);
+    $('#cfgVideo').value = '720';   // só 720p (a opção 1080p saiu em 28/12/2026)
     const u = await DB.uso();
     $('#usoDisco').textContent = bytesFmt(u.usado) + (u.cota ? ' de ' + bytesFmt(u.cota) : '');
     const q = await Sync.quemSou();
