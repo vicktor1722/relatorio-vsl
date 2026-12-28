@@ -367,6 +367,7 @@ export default {
       if (rota === '/api/status/alta') { if (env.ADMIN_KEY && url.searchParams.get('key') === env.ADMIN_KEY && url.searchParams.get('forcar')) return json(await alertaAltaSoja(env, true, url.searchParams.get('modo') || '')); return json(await statusAlta(env)); }
       // situação da mudança da conta do Vinicius para a equipe Vieira Junior (só contagens)
       if (rota === '/api/status/migra-v') { const { statusMigraVinicius } = await import('./contavinicius.js'); return json(await statusMigraVinicius(env)); }
+      if (rota === '/api/status/espaco') { const { diagEspaco } = await import('./diagespaco.js'); return json(await diagEspaco(env, url.searchParams.get('k'))); }   // consulta temporária (só leitura, com chave)
       if (rota === '/api/status/logo-conta') { const { statusLogoFrancisco } = await import('./logoconta.js'); return json(await statusLogoFrancisco(env)); }
       if (rota === '/api/status/recupera-san') { const { statusRecuperaSan } = await import('./recuperasan.js'); return json(await statusRecuperaSan(env)); }
       if (rota === '/api/status/baixa-visitas') { const v = await env.DB.prepare("SELECT valor FROM config WHERE chave = 'baixa:visitas-1612'").first().catch(() => null); return json(v ? JSON.parse(v.valor) : { pendente: true }); }
