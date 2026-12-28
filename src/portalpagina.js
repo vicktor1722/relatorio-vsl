@@ -749,6 +749,15 @@ body.sem-rolar{overflow:hidden}
       ' (US$ ' + n(fut.cbot_hoje, 2) + ')' + (fut.brl ? ' · dólar a termo ' + sinal(fut.prem, 1) + '%' : '') + '</small></span><b>US$ ' + n(fut.usd, 2) + (fut.brl ? '<br>R$ ' + n(fut.brl, 2) : '') + '<small>/sc</small></b></div>' : '';
     var cab = '<button class="fp-cab" id="fpAbre" aria-expanded="' + FORM_AB + '"><span>💰 ' + (C.disp ? 'Soja disponível na fazenda' : F.venda != null ? 'Soja na fazenda (venda estimada)' : 'Soja na fazenda (paridade)') + '</span><b>R$ ' + n(venda, 2) + '/sc</b><i>▾</i></button>';
     if (!FORM_AB) return '<div class="ini-card fp-card">' + cab + '</div>';
+    if (C.disp && C.disp.auto) {   // região da praça: preço do dia do sindicato/cooperativa
+      var D3 = C.disp;
+      return '<div class="ini-card fp-card aberto">' + cab + '<div class="ini-ct" style="margin-top:10px"><h3>🧮 Preço da região</h3><span>praça ' + dataBR(D3.data) + '</span></div><div class="ini-fp">' +
+        '<div class="tot fz"><span>📍 Disponível em ' + esc(D3.municipio) + '</span><b>R$ ' + n(D3.preco, 2) + '/sc</b></div>' +
+        (D3.porto_hoje ? '<div><span>⚓ Porto de ' + esc(D3.porto) + ' hoje</span><b>R$ ' + n(D3.porto_hoje, 2) + '/sc</b></div>' : '') + linhaFut + '</div>' +
+        '<div class="ini-fpc">📍 Preço do dia do sindicato/cooperativa de <b>' + esc(D3.municipio) + '</b> (' + dataBR(D3.data) + ')' +
+        (D3.km > 15 ? ' · fazenda a ' + n(D3.km) + ' km' : '') + '. Atualiza sozinho todo dia útil.</div>' +
+        '<div class="ini-pe">Fonte: Notícias Agrícolas (sindicatos e cooperativas). Chicago US$ ' + n(F.cbot, 2) + '/bu · dólar R$ ' + n(F.dolar, 2) + '.</div></div>';
+    }
     if (C.disp) {   // calibrado com a cotação real da região
       var D2 = C.disp;
       return '<div class="ini-card fp-card aberto">' + cab + '<div class="ini-ct" style="margin-top:10px"><h3>🧮 Preço da região</h3><span>porto ' + dataBR(D2.porto_em) + '</span></div><div class="ini-fp">' +
