@@ -45,7 +45,9 @@ const COTACOES_1311 = [
   // 02/12/2026: Bolívia (San Ignacio) — Cargill pagando US$ 398,00 por tonelada na soja disponível
   { chave: 'calib:bolivia-0212', nome: 'Bolívia', bolivia: { usd_t: 398, data: '2026-12-02' } },
   // 14/12/2026: Amaggi em Pontes e Lacerda pagando US$ 20,60 / R$ 121,00 na soja para 30/04/2027
-  { chave: 'calib:futuro-1412', nome: 'Futuro 30/04', futuro: { venc: '2027-04-30', usd_sc: 20.6, brl_sc: 121 } }
+  { chave: 'calib:futuro-1412', nome: 'Futuro 30/04', futuro: { venc: '2027-04-30', usd_sc: 20.6, brl_sc: 121 } },
+  // 29/12/2026: ADM em Campo Novo do Parecis, R$ 122,00 para 30/04 (futuro próprio da região)
+  { chave: 'calib:futuro-cn-2912', nome: 'Futuro Campo Novo do Parecis', futuro_reg: { municipio: 'Campo Novo do Parecis', uf: 'MT', comprador: 'ADM', brl_sc: 122, lat: -13.675, lon: -57.892 } }
 ];
 export async function calibrarPontes1311(env) {
   const out = {};
@@ -55,7 +57,10 @@ export async function calibrarPontes1311(env) {
     if (feito) { out[nome] = JSON.parse(feito.valor); continue; }
     let r;
     try {
-    if (c.futuro) {
+    if (c.futuro_reg) {
+      const cal = await salvarCalibracao(env, { futuro_reg: c.futuro_reg });
+      r = { em: new Date().toISOString(), futuro_reg: (cal.futuros_reg || []).filter((x) => x.municipio === c.futuro_reg.municipio)[0] || null };
+    } else if (c.futuro) {
       const cal = await salvarCalibracao(env, { futuro: c.futuro });
       r = { em: new Date().toISOString(), futuro: cal.futuro || null };
     } else if (c.bolivia) {

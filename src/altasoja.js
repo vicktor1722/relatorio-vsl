@@ -17,7 +17,7 @@
    do painel (menos o acesso só à Timeline). O status guarda contagens (sem nomes) de quem foi tentado e recebeu.
    Dia sem pregão em Chicago (feriado) não manda. Histórico em config 'alta:soja'; resumo em /api/status/alta.
    ============================================================ */
-import { calibracao, calibrado, futuroAgora, geocodificar, km, mercadoGeral, pontosRegiao, regiaoMaisPerto } from './mercado.js';
+import { calibracao, calibrado, futuroAgora, futuroRegiao, geocodificar, km, mercadoGeral, pontosRegiao, regiaoMaisPerto } from './mercado.js';
 import { naBolivia } from './bolivia.js';
 import { enviarParaConta } from './push.js';
 import { guardarAviso } from './avisos.js';
@@ -110,6 +110,13 @@ async function resumoDoDia(env, forcar) {
   // futuro 30/04 e dólar
   const rFut = Object.assign(conferir(est, 'futuro', hoje, fut.preco, fut.dias.filter((x) => x.d < hoje)), { venc: fut.venc, moeda: fut.moeda, cbot: fut.cbot });
   res.futuro = rFut; res.dolar = fut.dolar ? { preco: Math.round(fut.dolar * 10000) / 10000, var: fut.dolar_var } : null;
+  // futuro de regiões com cotação própria (ex.: ADM em Campo Novo do Parecis): o principal + a diferença informada
+  const futReg = {};
+  if (fut.moeda === 'R$') (cal.futuros_reg || []).forEach((g) => {
+    futReg[g.municipio] = Object.assign(conferir(est, 'futuro:' + g.municipio, hoje, r2(fut.preco + g.dif), fut.dias.filter((x) => x.d < hoje).map((x) => ({ d: x.d, p: r2(x.p + g.dif) }))),
+      { venc: rFut.venc, moeda: 'R$', municipio: g.municipio, comprador: g.comprador });
+  });
+  if (Object.keys(futReg).length) res.futuros_reg = Object.values(futReg);
   // disponível de cada região: último fechamento do porto (só entra no histórico quando o fechamento é novo)
   const m = await mercadoGeral(env);
   const ps = m.portos && m.portos.soja && m.portos.soja['Paranaguá'];
@@ -119,7 +126,7 @@ async function resumoDoDia(env, forcar) {
   est.praca_em = est.praca_em || {};
   const pontos = pontosRegiao(m, cal).map((p) => {
     const x = { municipio: p.municipio, lat: p.lat, lon: p.lon, auto: !!p.auto, r: null,
-      fut: !p.auto || (cal.pontos || []).some((q) => km([p.lat, p.lon], [q.lat, q.lon]) <= 400) };
+      fut: (function () { const fr = futuroRegiao(cal, { lat: p.lat, lon: p.lon }); return fr ? (fr.reg && futReg[fr.reg.municipio] ? fr.reg.municipio : '') : false; })() };
     if (p.auto) {   // praça: o preço do dia publicado (a série da própria praça é o histórico)
       const s = m.pracas.soja[p.praca], u = s[s.length - 1];
       x.r = Object.assign(conferir(est, 'disp:' + p.municipio, u.d, u.p, s.slice(0, -1)), { em: u.d, praca: true });
@@ -137,26 +144,33 @@ async function resumoDoDia(env, forcar) {
   });
   res.regioes = pontos.filter((x) => x.r).map((x) => Object.assign({ municipio: x.municipio }, x.r));
   if (est.alerta_fut && est.alerta_fut.d === hoje) rFut.nova = true;   // já deu alerta hoje: o resumo também marca
-  const fila = await enviar(env, pontos.filter((x) => x.r), mensagemResumo(rFut, res.dolar, res.dia), res, forcar);
+  Object.values(futReg).forEach((g) => { if (est.alerta_fut && est.alerta_fut.d === hoje) g.nova = true; });
+  const fila = await enviar(env, pontos.filter((x) => x.r), mensagemResumo(rFut, res.dolar, res.dia, futReg), res, forcar);
   await guardarFila(env, 'resumo', fila);
   est.dia = hoje; est.porto = ultPorto; est.resultado = Object.assign({}, res, { previa: undefined });   // a prévia (com nomes) não fica no status público
   await gravar(env, est);
   return res;
 }
 
-function mensagemResumo(rFut, dolar, dia) {
+function mensagemResumo(rFut, dolar, dia, futReg) {
   const alta = ' 🔺 maior em 30 dias', res = { dia };
   const linhaReg = (x) => 'Disponível ' + x.municipio + ': ' + brl(x.r.preco) + (x.r.dif ? ' (' + sinal(x.r.dif, 2).replace(/^([+−])/, '$1R$ ') + ')' : '') +
     (x.r.em && x.r.em !== res.dia ? (x.r.praca ? ' · praça de ' : ' · porto de ') + dataBR(x.r.em) : '') + (x.r.nova ? alta : '');
-  const linhaFut = 'Futuro ' + dataBR(rFut.venc) + ': ' + (rFut.moeda === 'R$' ? brl(rFut.preco) : 'US$ ' + num(rFut.preco, 2)) +
-    (rFut.pc != null ? ' (' + sinal(rFut.pc, 1) + '%)' : '') + (rFut.nova ? alta : '');
+  const linhaF = (f, nome) => 'Futuro ' + dataBR(f.venc) + (nome ? ' ' + nome : '') + ': ' + (f.moeda === 'R$' ? brl(f.preco) : 'US$ ' + num(f.preco, 2)) +
+    (f.pc != null ? ' (' + sinal(f.pc, 1) + '%)' : '') + (f.nova ? alta : '');
+  const linhaFut = linhaF(rFut, '');
   const linhaUsd = dolar ? 'Dólar: ' + brl(dolar.preco) + (dolar.var != null ? ' (' + sinal(dolar.var, 1) + '%)' : '') : '';
   return (regs, porReg) => {
-    const comFut = regs.some((g) => g.fut !== false);   // futuro: só perto de uma região calibrada (até 400 km)
-    const emAlta = (comFut && rFut.nova) || regs.some((g) => g.r.nova);
+    // futuro: só perto de uma região calibrada (até 400 km); região com futuro próprio ('Campo Novo do Parecis'…) tem a linha dela
+    const comFut = regs.some((g) => g.fut === '');
+    const regF = [...new Set(regs.map((g) => g.fut).filter((k) => k && futReg && futReg[k]))];
+    const varios = (comFut ? 1 : 0) + regF.length > 1;
+    const linhasFut = (comFut ? [varios ? linhaF(rFut, '(demais regiões)') : linhaFut] : [])
+      .concat(regF.map((k) => linhaF(futReg[k], k + (futReg[k].comprador ? ' (' + futReg[k].comprador + ')' : ''))));
+    const emAlta = (comFut && rFut.nova) || regF.some((k) => futReg[k].nova) || regs.some((g) => g.r.nova);
     const extra = porReg && regs.length > 1 ? (g) => ' · ' + porReg.get(g).length + (porReg.get(g).length === 1 ? ' fazenda' : ' fazendas') : null;
     return { title: emAlta ? '📈 Soja em alta hoje' : '📊 Soja hoje · fechamento',
-      body: regs.map((g) => linhaReg(g) + (extra ? extra(g) : '')).concat(comFut ? [linhaFut] : [], linhaUsd ? [linhaUsd] : []).join('\n'), tag: 'resumo-soja' };
+      body: regs.map((g) => linhaReg(g) + (extra ? extra(g) : '')).concat(linhasFut, linhaUsd ? [linhaUsd] : []).join('\n'), tag: 'resumo-soja' };
   };
 }
 
