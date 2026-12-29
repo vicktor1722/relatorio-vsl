@@ -627,6 +627,11 @@ ${EXPORTA_CHUVA_JS}
       '<div class="pf-sec">Futuro</div>' +
       (f ? '<div class="pf-calr"><span><b>Entrega ' + pfBr(f.venc) + '/' + f.venc.slice(2, 4) + '</b><small>informado em ' + pfBr(f.data) + ' · Chicago ' + esc(f.contrato.replace('.CBT', '')) + ' US$ ' + pfN(f.ref.cbot, 3) + '/bu · dólar ' + pfN(f.ref.dolar, 4) + '</small></span><b>US$ ' + pfN(f.usd_sc, 2) + (f.brl_sc ? ' · R$ ' + pfN(f.brl_sc, 2) : '') + '</b></div>' : '') +
       '<div class="pf-calf"><input id="calVenc" type="date" value="' + (f ? f.venc : '') + '"><input id="calUsd" inputmode="decimal" placeholder="US$/sc"><input id="calBrl" inputmode="decimal" placeholder="R$/sc"><button class="btn-mini" id="calSalvaF">Salvar futuro</button></div>' +
+      '<div class="pf-sec">Futuro de outra região (R$/sc, mesma entrega)</div>' +
+      (C.futuros_reg || []).map(function (g) {
+        return '<div class="pf-calr"><span><b>' + esc(g.municipio) + '/' + esc(g.uf) + (g.comprador ? ' · ' + esc(g.comprador) : '') + '</b><small>informado em ' + pfBr(g.data) + ' · futuro principal R$ ' + pfN(g.principal_ref, 2) + ' · diferença ' + (g.dif >= 0 ? '+' : '') + pfN(g.dif, 2) + '</small></span>' +
+          '<b>R$ ' + pfN(g.brl_ref, 2) + '</b><button class="ini-lk" data-calfr="' + esc(g.municipio) + '">remover</button></div>'; }).join('') +
+      '<div class="pf-calf"><input id="calFrMun" placeholder="Município (ex.: Campo Novo do Parecis)"><input id="calFrComp" placeholder="Comprador" style="width:110px"><input id="calFrBrl" inputmode="decimal" placeholder="R$/sc hoje"><button class="btn-mini" id="calSalvaFr">Salvar</button></div>' +
       '<div class="pf-sec">🇧🇴 Bolívia · San Ignacio (US$/tonelada)</div>' +
       (C.bolivia ? '<div class="pf-calr"><span><b>Soja disponível</b><small>informado em ' + pfBr(C.bolivia.data) + ' · Chicago US$ ' + pfN(C.bolivia.ref.cbot, 3) + '/bu naquele dia</small></span><b>US$ ' + pfN(C.bolivia.usd_t, 2) + '/t</b>' +
         '<button class="ini-lk" id="calBoX">remover</button></div>' : '') +
@@ -655,6 +660,12 @@ ${EXPORTA_CHUVA_JS}
       salvar({ bolivia: { usd_t: us, data: document.getElementById('calBoData').value } }, 'Cotação da Bolívia salva');
     };
     var bx = document.getElementById('calBoX'); if (bx) bx.onclick = function () { if (confirm('Remover a cotação da Bolívia?')) salvar({ apagar_bolivia: 1 }, 'Removida'); };
+    document.querySelectorAll('[data-calfr]').forEach(function (b) { b.onclick = function () { if (confirm('Remover o futuro de ' + b.dataset.calfr + '?')) salvar({ apagar_futuro_reg: b.dataset.calfr }, 'Removido'); }; });
+    var bfr = document.getElementById('calSalvaFr'); if (bfr) bfr.onclick = function () {
+      var mun = document.getElementById('calFrMun').value.trim(), v = document.getElementById('calFrBrl').value;
+      if (!mun || !v) return alert('Informe o município e o preço em R$/sc');
+      salvar({ futuro_reg: { municipio: mun, uf: 'MT', comprador: document.getElementById('calFrComp').value.trim(), brl_sc: v } }, 'Futuro da região salvo');
+    };
     document.querySelectorAll('[data-calx]').forEach(function (b) { b.onclick = function () { if (confirm('Remover a cotação de ' + b.dataset.calx + '?')) salvar({ apagar: b.dataset.calx }, 'Removida'); }; });
   }
   function pfLista() {
@@ -733,10 +744,10 @@ ${EXPORTA_CHUVA_JS}
     }
     var CC = F && F.calib;
     if (CC && CC.disp && CC.disp.auto) h += '<div class="pf-sec">💰 Preço da soja (praça)</div><div class="pf-conta">Disponível em ' + esc(CC.disp.municipio) + ' <b>R$ ' + pfN(CC.disp.preco, 2) + '/sc</b> · preço do dia do sindicato/cooperativa (' + pfBr(CC.disp.data) + ')' +
-      (CC.futuro ? '<br>🗓️ Futuro ' + pfBr(CC.futuro.venc) + '/' + CC.futuro.venc.slice(2, 4) + ': <b>US$ ' + pfN(CC.futuro.usd, 2) + '</b>' + (CC.futuro.brl ? ' · <b>R$ ' + pfN(CC.futuro.brl, 2) + '</b>' : '') + '/sc' : '') + '</div>';
+      (CC.futuro ? '<br>🗓️ Futuro ' + pfBr(CC.futuro.venc) + '/' + CC.futuro.venc.slice(2, 4) + (CC.futuro.regiao ? ' ' + esc(CC.futuro.regiao.municipio) + (CC.futuro.regiao.comprador ? ' (' + esc(CC.futuro.regiao.comprador) + ')' : '') : '') + ': <b>US$ ' + pfN(CC.futuro.usd, 2) + '</b>' + (CC.futuro.brl ? ' · <b>R$ ' + pfN(CC.futuro.brl, 2) + '</b>' : '') + '/sc' : '') + '</div>';
     else if (CC && CC.disp) h += '<div class="pf-sec">💰 Preço da soja (calibrado)</div><div class="pf-conta">Porto ' + esc(CC.disp.porto) + ' hoje <b>R$ ' + pfN(CC.disp.porto_hoje, 2) + '</b> ' +
       (CC.disp.dif < 0 ? '−' : '+') + ' diferença da região <b>R$ ' + pfN(Math.abs(CC.disp.dif), 2) + '</b> = <b>R$ ' + pfN(CC.disp.preco, 2) + '/sc</b> disponível<br>Calibrado com ' + esc(CC.disp.municipio) + ' (R$ ' + pfN(CC.disp.preco_ref, 2) + ' em ' + pfBr(CC.disp.data) + ')' +
-      (CC.futuro ? '<br>🗓️ Futuro ' + pfBr(CC.futuro.venc) + '/' + CC.futuro.venc.slice(2, 4) + ': <b>US$ ' + pfN(CC.futuro.usd, 2) + '</b>' + (CC.futuro.brl ? ' · <b>R$ ' + pfN(CC.futuro.brl, 2) + '</b>' : '') + '/sc' : '') + '</div>';
+      (CC.futuro ? '<br>🗓️ Futuro ' + pfBr(CC.futuro.venc) + '/' + CC.futuro.venc.slice(2, 4) + (CC.futuro.regiao ? ' ' + esc(CC.futuro.regiao.municipio) + (CC.futuro.regiao.comprador ? ' (' + esc(CC.futuro.regiao.comprador) + ')' : '') : '') + ': <b>US$ ' + pfN(CC.futuro.usd, 2) + '</b>' + (CC.futuro.brl ? ' · <b>R$ ' + pfN(CC.futuro.brl, 2) + '</b>' : '') + '/sc' : '') + '</div>';
     else if (F) h += '<div class="pf-sec">💰 Preço da soja</div><div class="pf-conta">Porto ' + esc(F.porto.nome) + ' <b>R$ ' + pfN(F.porto.preco, 2) + '</b> − frete <b>R$ ' + pfN(F.frete.sc, 2) + '</b> (R$ ' + pfN(F.frete.rt) + '/t' + (F.frete.estimado ? ', estimado' : '') + ')' +
       (F.custos ? ' − custos da região <b>R$ ' + pfN(F.custos.sc, 2) + '</b>' : '') + ' = <b>R$ ' + pfN(venda, 2) + '/sc</b>' + (F.praca ? '<br>Praça ' + esc(F.praca.nome) + ': R$ ' + pfN(F.praca.preco, 2) : '') + '</div>';
     if (X.pendentes.length) h += '<div class="pf-sec">💧 Próximas aplicações</div>' + X.pendentes.map(function (a) {

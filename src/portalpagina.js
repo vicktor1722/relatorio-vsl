@@ -745,7 +745,7 @@ body.sem-rolar{overflow:hidden}
     var venda = F.venda != null ? F.venda : F.fazenda;
     var C = F.calib || {}, fut = C.futuro, dAno = function (i) { return i ? i.slice(8, 10) + '/' + i.slice(5, 7) + '/' + i.slice(2, 4) : ''; };
     var mesC = { F: 'jan', H: 'mar', K: 'mai', N: 'jul', Q: 'ago', U: 'set', X: 'nov' };
-    var linhaFut = fut ? '<div class="fp-fut"><span>🗓️ Futuro · entrega ' + dAno(fut.venc) + '<small>base ' + sinal(fut.base, 2) + ' US$/bu sobre Chicago ' + (mesC[fut.contrato.charAt(2)] || '') + '/' + fut.contrato.slice(3, 5) +
+    var linhaFut = fut ? '<div class="fp-fut"><span>🗓️ Futuro · entrega ' + dAno(fut.venc) + (fut.regiao ? ' · ' + esc((fut.regiao.comprador ? fut.regiao.comprador + ' ' : '') + fut.regiao.municipio) : '') + '<small>' + (fut.regiao ? 'cotação de ' + dAno(fut.regiao.data) + ' (R$ ' + n(fut.regiao.brl_ref, 2) + '), acompanha Chicago e o dólar · ' : '') + 'base ' + sinal(fut.base, 2) + ' US$/bu sobre Chicago ' + (mesC[fut.contrato.charAt(2)] || '') + '/' + fut.contrato.slice(3, 5) +
       ' (US$ ' + n(fut.cbot_hoje, 2) + ')' + (fut.brl ? ' · dólar a termo ' + sinal(fut.prem, 1) + '%' : '') + '</small></span><b>US$ ' + n(fut.usd, 2) + (fut.brl ? '<br>R$ ' + n(fut.brl, 2) : '') + '<small>/sc</small></b></div>' : '';
     var cab = '<button class="fp-cab" id="fpAbre" aria-expanded="' + FORM_AB + '"><span>💰 ' + (C.disp ? 'Soja disponível na fazenda' : F.venda != null ? 'Soja na fazenda (venda estimada)' : 'Soja na fazenda (paridade)') + '</span><b>R$ ' + n(venda, 2) + '/sc</b><i>▾</i></button>';
     if (!FORM_AB) return '<div class="ini-card fp-card">' + cab + '</div>';

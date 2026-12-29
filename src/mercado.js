@@ -382,6 +382,18 @@ export async function salvarCalibracao(env, b) {
     if (!q) throw new Error('não achei o contrato ' + contrato + ' de Chicago');
     atual.futuro = { venc, contrato, usd_sc: usd, brl_sc: brl > 0 ? brl : null, data: hoje, ref: { cbot: q.preco, dolar: ref.dolar } };
   }
+  if (b.futuro_reg) {   // futuro de outra região (ex.: ADM em Campo Novo do Parecis): guarda a diferença em R$ para o futuro principal
+    const f = b.futuro_reg, brl = nb(f.brl_sc), mun = String(f.municipio || '').trim();
+    if (!mun || !(brl > 30 && brl < 400)) throw new Error('futuro da região: informe o município e o preço em R$/sc');
+    const g = typeof f.lat === 'number' && typeof f.lon === 'number' ? { lat: f.lat, lon: f.lon } : await geocodificar(mun, f.uf || 'MT');
+    if (!g) throw new Error('município não encontrado');
+    const fa = await futuroAgora(env);
+    if (!fa || fa.moeda !== 'R$' || !(fa.preco > 0)) throw new Error('sem o futuro principal em R$ agora; tente mais tarde');
+    atual.futuros_reg = (atual.futuros_reg || []).filter((x) => x.municipio.toLowerCase() !== mun.toLowerCase());
+    atual.futuros_reg.push({ municipio: mun, uf: (f.uf || 'MT').toUpperCase(), lat: g.lat, lon: g.lon, comprador: String(f.comprador || '').slice(0, 40),
+      venc: atual.futuro ? atual.futuro.venc : String(f.venc || ''), brl_ref: brl, principal_ref: r2(fa.preco), dif: r2(brl - fa.preco), data: hoje });
+  }
+  if (b.apagar_futuro_reg) atual.futuros_reg = (atual.futuros_reg || []).filter((x) => x.municipio.toLowerCase() !== String(b.apagar_futuro_reg).toLowerCase());
   await env.DB.prepare("INSERT INTO config (chave, valor) VALUES ('calib:soja', ?) ON CONFLICT(chave) DO UPDATE SET valor = excluded.valor").bind(JSON.stringify(atual)).run();
   MEM_CAL = null; MEM = null;
   return atual;
@@ -453,9 +465,10 @@ export function calibrado(m, cal, local) {
     }
   }
   const f = cal.futuro;
-  // futuro: só perto de uma região calibrada (a base e o dólar a termo são da cotação informada)
-  const perto = (cal.pontos || []).some((p) => km([local.lat, local.lon], [p.lat, p.lon]) <= RAIO_CAL);
-  if (f && m.cbot_fut && perto) {
+  // futuro: só perto de uma região calibrada (a base e o dólar a termo são da cotação informada).
+  // Região com futuro próprio (ex.: ADM em Campo Novo do Parecis) mais perto que as calibradas: soma a diferença dela.
+  const fr = futuroRegiao(cal, local);
+  if (f && m.cbot_fut && fr) {
     const base = f.usd_sc / BU_SC - f.ref.cbot;   // base da região sobre o contrato de Chicago (US$/bu)
     const usd = (m.cbot_fut.preco + base) * BU_SC;
     const prem = f.brl_sc ? f.brl_sc / (f.usd_sc * f.ref.dolar) - 1 : 0;   // dólar a termo implícito no preço em reais
@@ -463,8 +476,23 @@ export function calibrado(m, cal, local) {
     out.futuro = { venc: f.venc, contrato: f.contrato, data: f.data, usd_ref: f.usd_sc, brl_ref: f.brl_sc, base: r2(base), serie: se,
       var: se.length > 1 ? r2((se[se.length - 1] - se[se.length - 2]) / se[se.length - 2] * 100) : null,
       cbot_ref: f.ref.cbot, cbot_hoje: m.cbot_fut.preco, usd: r2(usd), brl: f.brl_sc && m.dolar ? r2(usd * m.dolar.preco * (1 + prem)) : null, prem: r2(prem * 100) };
+    if (fr.reg && out.futuro.brl) {   // futuro da região: o principal + a diferença informada (acompanha Chicago e o dólar igual)
+      const fat = out.futuro.brl / out.futuro.usd, d = fr.reg.dif;
+      out.futuro.regiao = { municipio: fr.reg.municipio, comprador: fr.reg.comprador, km: Math.round(fr.km), brl_ref: fr.reg.brl_ref, data: fr.reg.data, dif: d };
+      out.futuro.brl = r2(out.futuro.brl + d); out.futuro.usd = r2(out.futuro.brl / fat); out.futuro.brl_ref = fr.reg.brl_ref; out.futuro.usd_ref = r2(fr.reg.brl_ref / fat); out.futuro.data = fr.reg.data;
+      out.futuro.serie = se.map((x) => r2(x + d / fat));
+    }
   }
   return out.disp || out.futuro ? out : null;
+}
+
+// de qual futuro um local fica: o principal (perto de uma região calibrada) ou o de uma região com futuro próprio,
+// o que estiver mais perto, até 400 km. { reg: null | futuro da região, km } ou null (longe de todos: sem futuro)
+export function futuroRegiao(cal, local) {
+  let best = null;
+  (cal.pontos || []).forEach((p) => { const d = km([local.lat, local.lon], [p.lat, p.lon]); if (d <= RAIO_CAL && (!best || d < best.km)) best = { reg: null, km: d }; });
+  (cal.futuros_reg || []).forEach((p) => { const d = km([local.lat, local.lon], [p.lat, p.lon]); if (d <= RAIO_CAL && (!best || d < best.km)) best = { reg: p, km: d }; });
+  return best;
 }
 
 // futuro calibrado AGORA (para o alerta em tempo real): contrato de Chicago e dólar com no máximo 4 minutos
