@@ -158,7 +158,7 @@ export async function proximas(env, uid, hoje, op) {
     const n = difDias(data, hoje);
     if (n > aviso || n < -7) return;
     const k = r.fazenda_id + '|' + txt + '|' + data;
-    (out[k] = out[k] || { fazenda: nomeFaz[r.fazenda_id] || '', op: txt, data, dias: n, tal: [] }).tal.push(t);
+    (out[k] = out[k] || { fid: r.fazenda_id, fazenda: nomeFaz[r.fazenda_id] || '', op: txt, data, dias: n, tal: [] }).tal.push(t);
   };
   (recs.results || []).forEach((r) => {
     if (op.fazendas && !op.fazendas.includes(r.fazenda_id)) return;
@@ -201,7 +201,8 @@ export function mensagem(lista, operador) {
   return {
     title: lista.length === 1 ? '📋 Aplicação próxima' : '📋 ' + lista.length + ' aplicações próximas' + (hoje ? ' · ' + hoje + ' para hoje' : ''),
     body: linhas.join('\n'),
-    url: '/?abrir=recs',
+    // tocar abre as recomendações da fazenda (uma fazenda só) ou o calendário de todas as fazendas
+    url: lista.every((x) => x.fid === lista[0].fid) ? '/?abrir=recs&faz=' + encodeURIComponent(lista[0].fid) : '/?abrir=cal',
     tag: 'aplicacoes'
   };
 }

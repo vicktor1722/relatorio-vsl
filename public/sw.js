@@ -3,7 +3,7 @@
    (/r/*, /admin, /api/*, /img/*, /oauth/*) passam direto, sem cache.
    O Safari recusa resposta "redirecionada" vinda do service worker; por isso toda
    página que entra no cache (ou sai dele) é recriada limpa por limpar(). */
-const CACHE = 'relatorio-vsl-v125';
+const CACHE = 'relatorio-vsl-v126';
 const CHAVE_APP = '/__app-shell';
 const ESPERA_MS = 3500;   // se a rede não responder nisso, abre pelo cache
 const ESTATICOS = ['./manifest.webmanifest', './icon-192.png', './icon-512.png'];
@@ -109,7 +109,8 @@ self.addEventListener('notificationclick', e => {
     for (const c of abertas) {
       if (new URL(c.url).origin === location.origin) {
         await c.focus();
-        c.postMessage({ abrir: new URL(url, location.origin).searchParams.get('abrir') || '' });
+        const q = new URL(url, location.origin).searchParams;
+        c.postMessage({ abrir: q.get('abrir') || '', rec: q.get('rec') || '', faz: q.get('faz') || '' });
         return;
       }
     }

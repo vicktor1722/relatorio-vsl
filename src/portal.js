@@ -212,7 +212,7 @@ async function avisarConsultor(env, dono, r, d, talhoes, parcial, quem, data, re
   const msg = {
     title: (parcial ? '◐ Aplicação parcial lançada · ' : '✔ Aplicação lançada · ') + ((f && f.nome) || 'fazenda'),
     body: op + ' · ' + tal + '\npor ' + quem + ' · ' + dm[2] + '/' + dm[1],
-    url: '/?abrir=recs',
+    url: '/?abrir=recs&rec=' + encodeURIComponent(r.id) + '&faz=' + encodeURIComponent(r.fazenda_id),   // tocar abre esta recomendação no app
     tag: 'aplic-' + (regId || r.id + '-' + Date.now().toString(36))   // um aviso por lançamento (não substitui o anterior)
   };
   // histórico (sininho) do dono/gerente da fazenda e do painel do consultor

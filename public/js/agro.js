@@ -2786,13 +2786,34 @@
     document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') { atualizarModulos().then(descarregar); verificarVersao(); } });
     atualizarModulos().then(function () { conferirPush(); return baixar(); });   // lembretes e visitas: todas as contas
     document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') atualizarSino(); });
-    // tocou na notificação: abre direto nas recomendações
-    var abrirPeloAviso = function () { if (ST.mod.recomendacoes) { var tl = document.getElementById('telaLista'); if (tl) tl.classList.add('oculto'); abrirRecs(); } };
+    // tocou na notificação: abre direto a recomendação do aviso (ou as recomendações da fazenda dele).
+    // Espera a conta e as fazendas carregarem (app fechado: antes abria a tela vazia, "Nenhuma fazenda com talhões")
+    var abrirPeloAviso = function (q) {
+      q = q || {};
+      var n = 0, tl = document.getElementById('telaLista');
+      var mostrar = function () {
+        if (!ST.mod.recomendacoes) return;
+        if (tl) tl.classList.add('oculto');
+        abrirRecs();
+        if (q.faz && fazDe(q.faz)) { R.faz = q.faz; pintarRecs(); }
+        var r = q.rec ? ST.recs.filter(function (x) { return x.id === q.rec; })[0] : null;
+        if (r) { R.faz = r.fazenda_id; R.de = 'lista'; R.id = r.id; R.view = 'det'; pintarRecs(); topoRolagem(tR); }
+        return !!r;
+      };
+      var tenta = function () {
+        if ((!fazendas().length || !ST.mod.recomendacoes) && ++n < 40) return setTimeout(tenta, 400);   // até ~16 s
+        if (mostrar() || !q.rec) return;
+        baixar().then(function () { if (!tR.classList.contains('oculto')) mostrar(); });   // recomendação nova: baixa e abre
+      };
+      tenta();
+    };
+    var qAviso = function (s) { var p = new URLSearchParams(s); return { rec: p.get('rec') || '', faz: p.get('faz') || '' }; };
     if (/[?&]abrir=recs/.test(location.search)) {
+      var qa = qAviso(location.search);
       try { history.replaceState(null, '', location.pathname); } catch (e) {}
-      setTimeout(abrirPeloAviso, 1800);
+      setTimeout(function () { abrirPeloAviso(qa); }, 800);
     }
-    if (navigator.serviceWorker) navigator.serviceWorker.addEventListener('message', function (ev) { if (ev.data && ev.data.abrir === 'recs') abrirPeloAviso(); if (ev.data && ev.data.abrir === 'cal') abrirCalPeloAviso(); });
+    if (navigator.serviceWorker) navigator.serviceWorker.addEventListener('message', function (ev) { if (ev.data && ev.data.abrir === 'recs') abrirPeloAviso(ev.data); if (ev.data && ev.data.abrir === 'cal') abrirCalPeloAviso(); });
     // tocou no aviso das visitas/lembretes do dia: abre o calendário em hoje
     var abrirCalPeloAviso = function () { abrirCalendarioGeral(); };
     if (/[?&]abrir=cal/.test(location.search)) {
