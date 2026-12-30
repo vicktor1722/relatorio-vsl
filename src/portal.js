@@ -726,9 +726,23 @@ export async function rotasPortal(env, req, rota, url, ctx) {
   }
 
   // lista de cultivares de soja (para o gerente escolher a variedade ao lançar o plantio)
+  // = catálogo + os materiais que o consultor (e a equipe dele) cadastrou com empresa no app/painel (ex.: Stine)
   if (rota === '/api/portal/cultivares') {
-    return new Response(JSON.stringify({ ok: true, catalogo: CATALOGO.map((e) => [e[0], e[2].map((x) => x[0])]) }), {
-      headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'private, max-age=86400' } });
+    const cat = CATALOGO.map((e) => [e[0], e[2].map((x) => x[0])]);
+    try {
+      const { donosDe } = await import('./equipe.js');
+      const donos = await donosDe(env, a.dono_id);
+      const { results } = await env.DB.prepare("SELECT variedade, empresa FROM ciclos WHERE usuario_id IN (" + donos.map(() => '?').join(',') + ") AND COALESCE(empresa, '') != ''").bind(...donos).all();
+      (results || []).forEach((c) => {
+        const emp = String(c.empresa).trim(), v = String(c.variedade || '').trim();
+        if (!emp || !v) return;
+        let e = cat.find((x) => chaveCult(x[0]) === chaveCult(emp) || chaveCult(x[0]).startsWith(chaveCult(emp)));
+        if (!e) { e = [emp, []]; cat.push(e); }
+        if (!e[1].some((n) => chaveCult(n) === chaveCult(v))) e[1].push(v);
+      });
+    } catch (x) { /* sem materiais cadastrados: só o catálogo */ }
+    return new Response(JSON.stringify({ ok: true, catalogo: cat }), {
+      headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'private, max-age=300' } });
   }
 
   // operador ou gerente da fazenda marca (ou desfaz) a aplicação de talhões
