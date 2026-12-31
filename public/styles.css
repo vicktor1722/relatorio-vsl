@@ -469,6 +469,9 @@ input,textarea,select{font:inherit}
 .ag-chips>span{font-size:12.5px;color:var(--texto-fraco)}
 .ag-chip{padding:7px 12px;border-radius:16px;background:#fff;border:1px solid var(--linha);font-size:13px}
 .ag-chip.on{background:var(--verde);color:#fff;border-color:var(--verde)}
+.ag-chip.atr{border-color:#E3A1A1;color:#B3261E}.ag-chip.atr.on{background:#B3261E;border-color:#B3261E;color:#fff}
+.ag-selos{display:flex;flex-direction:column;align-items:flex-end;gap:4px;flex-shrink:0}
+.badge.atr{background:#FCE4E4;color:#B3261E;white-space:nowrap}
 .ag-dica{font-size:12.5px;color:var(--texto-fraco);margin:2px 0 12px;line-height:1.4}
 .ag-nota{font-size:12.5px;color:var(--texto-fraco);margin:10px 2px;line-height:1.4}
 .ag-nota.aviso-obs{background:#FFF3DC;color:#7A5200;padding:10px 12px;border-radius:10px}

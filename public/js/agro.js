@@ -864,6 +864,14 @@
     var n = talDe(r).filter(function (t) { return feitoDe(r)[t]; }).length;
     return n === 0 ? 'Pendente' : n >= talDe(r).length ? 'Aplicada' : 'Em andamento';
   }
+  // atrasada: tem talhão ainda não aplicado com a data prevista já passada (igual ao vermelho do calendário)
+  function atrasadaRec(r) { return diasAtraso(r) > 0; }
+  // dias de atraso = desde a data prevista mais antiga dos talhões ainda não aplicados (0 = em dia)
+  function diasAtraso(r) {
+    var dt = datasTal(r), h = hoje(), n = 0;
+    talDe(r).forEach(function (t) { if (!feitoDe(r)[t] && dt[t] && dt[t] < h) n = Math.max(n, -difDias(dt[t], h)); });
+    return n;
+  }
   function selo(s) { return '<span class="badge ' + (s === 'Aplicada' ? 'pub' : s === 'Pendente' ? '' : 'fila') + '">' + s + '</span>'; }
   function situ(data, aviso) {
     var n = difDias(data, hoje());
@@ -916,8 +924,11 @@
     var f = fazDe(R.faz);
     var lista = ST.recs.filter(function (r) { return r.fazenda_id === R.faz; }).filter(function (r) {
       var s = stRec(r);
-      return R.filtro === 'todas' || (R.filtro === 'pend' && s === 'Pendente') || (R.filtro === 'and' && s === 'Em andamento') || (R.filtro === 'apl' && s === 'Aplicada');
+      return R.filtro === 'todas' || (R.filtro === 'pend' && s === 'Pendente') || (R.filtro === 'and' && s === 'Em andamento') || (R.filtro === 'apl' && s === 'Aplicada') ||
+        (R.filtro === 'atr' && atrasadaRec(r));
     }).sort(function (a, b) { return (b.data_prevista || '') < (a.data_prevista || '') ? -1 : 1; });
+    if (R.filtro === 'atr') lista.reverse();   // atrasadas: a mais antiga primeiro
+    var nAtr = ST.recs.filter(function (r) { return r.fazenda_id === R.faz && atrasadaRec(r); }).length;
     var pr = programadasDe(R.faz).map(function (e) {
       var d = dd(e.p), tt = Number(d.rep) > 0 || Number(d.num) > 1 ? ordTxt(e.p.operacao, Number(d.num) || 1) : e.p.operacao;
       return { d: e.d, h: '<div class="ag-alerta" style="border-left-color:#3B78C3"><div class="ag-ai">📅</div><div class="ag-ac"><b>' + esc(tt) + '</b> <span class="badge" style="background:#E3EEFA;color:#1F4E86">✓ Programada</span>' +
@@ -937,16 +948,17 @@
       return '<div class="lista-item ag-rec" data-a="abrirrec" data-v="' + esc(r.id) + '"><div class="ic">📋</div><div class="txt"><b>' + esc(Number(d.rep) > 0 ? ordTxt(r.operacao, Number(d.num) || 1) : r.operacao) + '</b>' +
         '<span>' + faixaDatas(r) + ' · ' + talDe(r).length + ' talhão(ões) · ' + fmt(ha) + ' ha</span>' +
         '<span>' + esc(prodsDe(r).map(function (p) { return p[0]; }).join(' + ') || 'sem produtos') + '</span>' +
-        '<div class="ag-barra"><i style="width:' + pc + '%"></i></div></div>' + selo(stRec(r)) + '</div>';
+        '<div class="ag-barra"><i style="width:' + pc + '%"></i></div></div>' +
+        '<div class="ag-selos">' + selo(stRec(r)) + (diasAtraso(r) ? '<span class="badge atr">Atrasada ' + diasAtraso(r) + (diasAtraso(r) === 1 ? ' dia' : ' dias') + '</span>' : '') + '</div></div>';
     }).join('');
-    var filtros = [['todas', 'Todas'], ['pend', 'Pendentes'], ['and', 'Em andamento'], ['apl', 'Aplicadas']].map(function (x) {
-      return '<button class="ag-chip' + (R.filtro === x[0] ? ' on' : '') + '" data-a="filtro" data-v="' + x[0] + '">' + x[1] + '</button>'; }).join('');
+    var filtros = [['todas', 'Todas'], ['pend', 'Pendentes'], ['and', 'Em andamento'], ['apl', 'Aplicadas'], ['atr', 'Atrasadas' + (nAtr ? ' (' + nAtr + ')' : '')]].map(function (x) {
+      return '<button class="ag-chip' + (R.filtro === x[0] ? ' on' : '') + (x[0] === 'atr' ? ' atr' : '') + '" data-a="filtro" data-v="' + x[0] + '">' + x[1] + '</button>'; }).join('');
     pintar(tR, 'Recomendações', f ? f.nome : '—', '<button data-a="catalogo" title="Produtos">🧪</button>',
       abasRec('lista') + '<div class="campo"><label>Fazenda</label><select data-c="faz">' + opcoesFaz(R.faz) + '</select></div>' +
       '<button class="btn" data-a="nova">+ Nova recomendação</button>' + cartaoPush() +
       (al ? '<h2>Próximas aplicações</h2>' + al : '') +
       '<div class="ag-chips" style="margin-top:14px">' + filtros + '</div>' +
-      (cards || '<div class="aviso" style="margin-top:10px">Nenhuma recomendação aqui ainda.</div>'));
+      (cards || '<div class="aviso" style="margin-top:10px">' + (R.filtro === 'atr' ? 'Nenhuma aplicação atrasada nesta fazenda.' : 'Nenhuma recomendação aqui ainda.') + '</div>'));
     if (!fazendas().length) $('.conteudo', tR).innerHTML = '<div class="aviso">Nenhuma fazenda com talhões. Importe o KML em Produtores e fazendas.</div>';
   }
 
