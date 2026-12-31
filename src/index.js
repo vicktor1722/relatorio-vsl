@@ -284,7 +284,6 @@ export default {
       ctx.waitUntil(apagarObservacaoAntiga(env).catch((e) => console.log('limpeza da observação:', e.message)));
       ctx.waitUntil(calibrarPontes1311(env).catch((e) => console.log('calibração Pontes e Lacerda:', e.message)));
       ctx.waitUntil(baixasRetroativas(env).catch((e) => console.log('baixa das visitas:', e.message)));
-      ctx.waitUntil(import('./fototh02.js').then((m) => m.corrigirFotoTh02(env)).catch((e) => console.log('foto TH-02:', e.message)));   // Santa Paula: foto do TH-01 para o TH-02 (31/12), uma vez só
       ctx.waitUntil(import('./logoconta.js').then((m) => m.aplicarLogoFrancisco(env).then(() => m.aplicarLogoGislaine(env)).then(() => m.aplicarLogoWenio(env))).catch((e) => console.log('logo das contas:', e.message)));   // logo CSI AGRO (Francisco Antero), AGRO AMAZÔNIA (Gislaine) e MENTORA (Wenio), uma vez só cada
       ctx.waitUntil(garantirAgro(env).then(() => import('./recuperasan.js')).then((m) => m.recuperarSanIgnacio(env)).catch((e) => console.log('San Ignacio:', e.message))); }   // nomes antigos dos talhões → KML novo, uma vez só   // relatórios dos últimos 14 dias dão baixa nas visitas programadas, uma vez só
 
@@ -368,7 +367,6 @@ export default {
       if (rota === '/api/status/alta') { if (env.ADMIN_KEY && url.searchParams.get('key') === env.ADMIN_KEY && url.searchParams.get('forcar')) return json(await alertaAltaSoja(env, true, url.searchParams.get('modo') || '')); return json(await statusAlta(env)); }
       // situação da mudança da conta do Vinicius para a equipe Vieira Junior (só contagens)
       if (rota === '/api/status/migra-v') { const { statusMigraVinicius } = await import('./contavinicius.js'); return json(await statusMigraVinicius(env)); }
-      if (rota === '/api/status/foto-th02') { const { statusFotoTh02 } = await import('./fototh02.js'); return json(await statusFotoTh02(env)); }
       if (rota === '/api/status/logo-conta') { const { statusLogoFrancisco } = await import('./logoconta.js'); return json(await statusLogoFrancisco(env)); }
       if (rota === '/api/status/recupera-san') { const { statusRecuperaSan } = await import('./recuperasan.js'); return json(await statusRecuperaSan(env)); }
       if (rota === '/api/status/baixa-visitas') { const v = await env.DB.prepare("SELECT valor FROM config WHERE chave = 'baixa:visitas-1612'").first().catch(() => null); return json(v ? JSON.parse(v.valor) : { pendente: true }); }
